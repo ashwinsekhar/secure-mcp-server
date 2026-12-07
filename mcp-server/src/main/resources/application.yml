@@ -1,0 +1,11 @@
+spring:
+  application:
+    name: mcp-server
+  ai:
+    mcp:
+      server:
+        name: secure-mcp-server
+        version: 0.1.0
+        # MODERN = MCP protocol 2026-07-28: stateless, no initialize handshake, no Mcp-Session-Id.
+        protocol: MODERN
+        type: SYNC
