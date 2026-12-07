@@ -13,14 +13,15 @@ class WarehouseRepositoryTest {
 
     @Test
     void findAllIsOrderedByCode() {
-        assertThat(warehouses.findAll()).extracting(Warehouse::code)
-                .containsExactly("CENTRAL", "NORTH", "SOUTH");
+        assertThat(warehouses.findAll()).containsExactly(
+                new Warehouse("CENTRAL", "Central Warehouse"),
+                new Warehouse("NORTH", "North Warehouse"),
+                new Warehouse("SOUTH", "South Warehouse"));
     }
 
     @Test
     void findByCode() {
-        assertThat(warehouses.findByCode("NORTH")).hasValueSatisfying(
-                w -> assertThat(w.name()).isEqualTo("North Warehouse"));
+        assertThat(warehouses.findByCode("NORTH")).contains(new Warehouse("NORTH", "North Warehouse"));
         assertThat(warehouses.findByCode("north")).isEmpty();
         assertThat(warehouses.findByCode("NOWHERE")).isEmpty();
     }

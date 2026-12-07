@@ -11,7 +11,7 @@ import org.springframework.stereotype.Repository;
 public class WarehouseRepository {
 
     private static final RowMapper<Warehouse> MAPPER = (rs, rowNum) -> new Warehouse(
-            rs.getLong("id"), rs.getString("code"), rs.getString("name"));
+            rs.getString("code"), rs.getString("name"));
 
     private final JdbcClient jdbc;
 
@@ -20,13 +20,13 @@ public class WarehouseRepository {
     }
 
     public List<Warehouse> findAll() {
-        return jdbc.sql("SELECT id, code, name FROM warehouses ORDER BY code")
+        return jdbc.sql("SELECT code, name FROM warehouses ORDER BY code")
                 .query(MAPPER)
                 .list();
     }
 
     public Optional<Warehouse> findByCode(String code) {
-        return jdbc.sql("SELECT id, code, name FROM warehouses WHERE code = :code")
+        return jdbc.sql("SELECT code, name FROM warehouses WHERE code = :code")
                 .param("code", code)
                 .query(MAPPER)
                 .optional();
