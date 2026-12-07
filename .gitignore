@@ -1,0 +1,23 @@
+# Build output
+target/
+*.jar.original
+
+# IDEs
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local secrets and overrides (never commit)
+.env
+*.env.local
+application-local.yml
+
+# Logs
+*.log

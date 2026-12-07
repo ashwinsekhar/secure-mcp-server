@@ -1,0 +1,5 @@
+# Keep the wrapper runnable on every OS regardless of core.autocrlf.
+* text=auto
+mvnw text eol=lf
+*.sh text eol=lf
+*.cmd text eol=crlf
