@@ -3,6 +3,7 @@ package dev.securemcp.mcp;
 import static dev.securemcp.mcp.TestAuthorizationServer.token;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -42,6 +43,7 @@ class McpAuthorizationTest {
     };
 
     private static final Map<String, Object> SEARCH = Map.of("query", "hammer");
+    private static final Map<String, Object> AUDIT = Map.of("limit", 1);
 
     @LocalServerPort
     int port;
@@ -79,6 +81,32 @@ class McpAuthorizationTest {
                 assertThat(challenges(response)).as(method).containsExactly(
                         "Bearer resource_metadata=\"" + METADATA_URL + "\", scope=\"inventory:read\"");
             }
+        }
+
+        @Test
+        void a401ForAToolCallAsksForThatToolsScope() throws Exception {
+            // So the client gets the right token the first time, instead of a 403 and a second round.
+            assertThat(challenges(callTool(null, "reserve_stock", reservation()))).containsExactly(
+                    "Bearer resource_metadata=\"" + METADATA_URL + "\", scope=\"inventory:write\"");
+            assertThat(challenges(callTool(null, "list_audit_events", AUDIT))).containsExactly(
+                    "Bearer resource_metadata=\"" + METADATA_URL + "\", scope=\"audit:read\"");
+            assertThat(challenges(callTool(null, "get_stock_level", Map.of("sku", "TL-2001")))).containsExactly(
+                    "Bearer resource_metadata=\"" + METADATA_URL + "\", scope=\"inventory:read\"");
+        }
+
+        @Test
+        void a401ForAnInvalidTokenAlsoAsksForTheToolsScope() throws Exception {
+            HttpResponse<String> response = callTool("not-a-jwt", "reserve_stock", reservation());
+
+            assertThat(response.statusCode()).isEqualTo(401);
+            assertThat(challenges(response)).singleElement().asString()
+                    .contains("scope=\"inventory:write\"").contains("error=\"invalid_token\"");
+        }
+
+        @Test
+        void a401ForAnUnknownToolAsksForTheBasicScope() throws Exception {
+            assertThat(challenges(callTool(null, "no_such_tool", Map.of()))).containsExactly(
+                    "Bearer resource_metadata=\"" + METADATA_URL + "\", scope=\"inventory:read\"");
         }
 
         @Test
@@ -198,6 +226,164 @@ class McpAuthorizationTest {
         }
     }
 
+    // --- scopes -------------------------------------------------------------------------------
+
+    @Nested
+    class Scopes {
+
+        @Test
+        void eachToolWorksWithItsOwnScope() throws Exception {
+            assertThat(callTool(valid("inventory:read"), "search_items", SEARCH).statusCode()).isEqualTo(200);
+            assertThat(callTool(valid("inventory:read"), "get_stock_level", Map.of("sku", "TL-2001")).statusCode())
+                    .isEqualTo(200);
+            assertThat(callTool(valid("inventory:write"), "reserve_stock", reservation()).statusCode())
+                    .isEqualTo(200);
+            assertThat(callTool(valid("audit:read"), "list_audit_events", AUDIT).statusCode()).isEqualTo(200);
+        }
+
+        @Test
+        void discoveryAndToolsListNeedAValidTokenButNoScope() throws Exception {
+            String noScopes = valid("");
+            assertThat(rpc(noScopes, "server/discover", null, Map.of()).statusCode()).isEqualTo(200);
+            assertThat(rpc(noScopes, "tools/list", null, Map.of()).statusCode()).isEqualTo(200);
+        }
+
+        @Test
+        void writeImpliesRead() throws Exception {
+            String writeOnly = valid("inventory:write");
+            assertThat(callTool(writeOnly, "search_items", SEARCH).statusCode()).isEqualTo(200);
+            assertThat(callTool(writeOnly, "get_stock_level", Map.of("sku", "TL-2001")).statusCode()).isEqualTo(200);
+        }
+
+        @Test
+        void readDoesNotImplyWrite() throws Exception {
+            assertInsufficientScope(callTool(valid("inventory:read"), "reserve_stock", reservation()),
+                    "inventory:write");
+        }
+
+        @Test
+        void auditReadDoesNotImplyInventoryRead() throws Exception {
+            assertInsufficientScope(callTool(valid("audit:read"), "search_items", SEARCH), "inventory:read");
+        }
+
+        @Test
+        void inventoryWriteDoesNotImplyAuditRead() throws Exception {
+            assertInsufficientScope(callTool(valid("inventory:write"), "list_audit_events", AUDIT), "audit:read");
+        }
+
+        @Test
+        void scopesAreReadFromAnScpArrayToo() throws Exception {
+            String token = token(subject(), null).claim("scp", List.of("inventory:read")).sign();
+            assertThat(callTool(token, "search_items", SEARCH).statusCode()).isEqualTo(200);
+        }
+
+        @Test
+        void insufficientScopeIsOneChallengeListingEveryScopeTheCallNeeds() throws Exception {
+            HttpResponse<String> response = callTool(valid("inventory:read"), "reserve_stock", reservation());
+
+            assertThat(response.statusCode()).isEqualTo(403);
+            assertThat(challenges(response)).containsExactly("Bearer error=\"insufficient_scope\", "
+                    + "scope=\"inventory:write\", resource_metadata=\"" + METADATA_URL + "\", "
+                    + "error_description=\"This call needs scope inventory:write\"");
+        }
+
+        @Test
+        void refusedReservationReservesNothing() throws Exception {
+            int before = reserved("TL-2001", "SOUTH");
+            callTool(valid("inventory:read"), "reserve_stock", reservation());
+            assertThat(reserved("TL-2001", "SOUTH")).isEqualTo(before);
+        }
+    }
+
+    // --- the scope is decided from the body, not the headers ------------------------------------
+
+    @Nested
+    class HeadersMustMatchTheBody {
+
+        @Test
+        void mcpNameClaimingAReadToolCannotSmuggleAWriteCall() throws Exception {
+            // The attack: a read-only token, a harmless tool name in the header, reserve_stock in the body.
+            int before = reserved("TL-2001", "SOUTH");
+
+            HttpResponse<String> response = post("/mcp", toolHeaders(valid("inventory:read"), "search_items"),
+                    toolCallBody("reserve_stock", reservation()));
+
+            assertThat(response.statusCode()).isEqualTo(400);
+            assertThat(error(response)).containsEntry("code", -32600)
+                    .containsEntry("message", "Mcp-Name header does not match the tool name in the request body");
+            assertThat(reserved("TL-2001", "SOUTH")).isEqualTo(before);
+        }
+
+        @Test
+        void mismatchIsRejectedEvenWhenTheTokenWouldAllowBoth() throws Exception {
+            HttpResponse<String> response = post("/mcp", toolHeaders(valid("inventory:write"), "search_items"),
+                    toolCallBody("get_stock_level", Map.of("sku", "TL-2001")));
+            assertThat(response.statusCode()).isEqualTo(400);
+        }
+
+        @Test
+        void mcpMethodMustMatchTheBody() throws Exception {
+            Map<String, String> headers = baseHeaders(valid("inventory:read"), "tools/list");
+            HttpResponse<String> response = post("/mcp", headers, toolCallBody("reserve_stock", reservation()));
+
+            assertThat(response.statusCode()).isEqualTo(400);
+            assertThat(error(response)).containsEntry("message", "Mcp-Method header does not match the request body");
+        }
+
+        @Test
+        void duplicateKeysAreRejectedSoNoParserCanReadADifferentToolName() throws Exception {
+            String body = """
+                    {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                     "params": {"name": "search_items", "name": "reserve_stock", "arguments": {}}}""";
+            HttpResponse<String> response = post("/mcp", toolHeaders(valid("inventory:read"), "search_items"), body);
+
+            assertThat(response.statusCode()).isEqualTo(400);
+            assertThat(error(response)).containsEntry("code", -32700);
+        }
+
+        @Test
+        void batchesAreRejected() throws Exception {
+            String body = "[" + toolCallBody("search_items", SEARCH) + "]";
+            HttpResponse<String> response = post("/mcp", toolHeaders(valid("inventory:read"), "search_items"), body);
+            assertThat(response.statusCode()).isEqualTo(400);
+        }
+
+        @Test
+        void bodyAbove64KibIsRejectedBeforeAuthentication() throws Exception {
+            String body = toolCallBody("search_items", Map.of("query", "x".repeat(64 * 1024)));
+            assertThat(body.length()).isGreaterThan(64 * 1024);
+
+            assertThat(post("/mcp", toolHeaders(valid("inventory:read"), "search_items"), body).statusCode())
+                    .isEqualTo(413);
+            // Size is checked before the token: an anonymous caller cannot make us read more.
+            assertThat(post("/mcp", toolHeaders(null, "search_items"), body).statusCode()).isEqualTo(413);
+        }
+
+        @Test
+        void bodyAbove64KibWithoutAContentLengthIsRejectedToo() throws Exception {
+            // Chunked: the limit is enforced while reading, not only from Content-Length.
+            byte[] body = toolCallBody("search_items", Map.of("query", "x".repeat(64 * 1024)))
+                    .getBytes(StandardCharsets.UTF_8);
+            HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/mcp"))
+                    .POST(HttpRequest.BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(body)));
+            toolHeaders(valid("inventory:read"), "search_items").forEach(request::header);
+
+            assertThat(http.send(request.build(), HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(413);
+        }
+
+        @Test
+        void bodyJustUnderTheLimitIsAccepted() throws Exception {
+            // Reaches the tool, whose own schema (query at most 100 characters) refuses it.
+            String body = toolCallBody("search_items", Map.of("query", "x".repeat(60 * 1024)));
+            assertThat(body.length()).isLessThan(64 * 1024);
+
+            HttpResponse<String> response = post("/mcp", toolHeaders(valid("inventory:read"), "search_items"), body);
+
+            assertThat(response.statusCode()).isEqualTo(200);
+            assertThat(map(JSON.readValue(response.body(), OBJECT).get("result"))).containsEntry("isError", true);
+        }
+    }
+
     // --- Protected Resource Metadata (RFC 9728) ------------------------------------------------
 
     @Nested
@@ -235,8 +421,31 @@ class McpAuthorizationTest {
 
     // --- helpers -------------------------------------------------------------------------------
 
+    private static Map<String, Object> reservation() {
+        return Map.of("sku", "TL-2001", "warehouse", "SOUTH", "quantity", 1,
+                "idempotency_key", UUID.randomUUID().toString());
+    }
+
+    private int reserved(String sku, String warehouse) throws Exception {
+        HttpResponse<String> response = callTool(valid("inventory:read"), "get_stock_level",
+                Map.of("sku", sku, "warehouse", warehouse));
+        Map<String, Object> structured = map(map(JSON.readValue(response.body(), OBJECT).get("result"))
+                .get("structuredContent"));
+        return ((Number) list(structured.get("levels")).getFirst().get("reserved")).intValue();
+    }
+
+    private static void assertInsufficientScope(HttpResponse<String> response, String scope) {
+        assertThat(response.statusCode()).isEqualTo(403);
+        assertThat(challenges(response)).singleElement().asString()
+                .startsWith("Bearer error=\"insufficient_scope\", scope=\"" + scope + "\", ");
+    }
+
     private static List<String> challenges(HttpResponse<String> response) {
         return response.headers().allValues("WWW-Authenticate");
+    }
+
+    private static Map<String, Object> error(HttpResponse<String> response) throws Exception {
+        return map(JSON.readValue(response.body(), OBJECT).get("error"));
     }
 
     private HttpResponse<String> callTool(String token, String name, Map<String, Object> arguments) throws Exception {
@@ -292,4 +501,13 @@ class McpAuthorizationTest {
                 HttpResponse.BodyHandlers.ofString());
     }
 
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> map(Object value) {
+        return (Map<String, Object>) value;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> list(Object value) {
+        return (List<Map<String, Object>>) value;
+    }
 }

@@ -196,6 +196,8 @@ Assert-True 'health is UP' ($health.status -eq 'UP') $health
 
 $script:Token = New-Token $UserId 'inventory:write audit:read'
 $ReadToken = New-Token "$UserId-reader" 'inventory:read'
+$WriteToken = New-Token "$UserId-writer" 'inventory:write'
+
 # iss and aud come from the issuer's configuration, never from how it was reached.
 $reference = Get-IssAud $script:Token
 if ($reference -ne "$Issuer $Resource") { Fail "token iss/aud are not the configured ones: $reference" }
@@ -247,6 +249,20 @@ if (($response.Status -ne 401) -or ((Get-Challenge $response) -notlike '*error="
     Fail "invalid token: expected 401 invalid_token, got $($response.Status): $($response.Challenges)"
 }
 Pass 'invalid token: 401 invalid_token'
+
+$response = Send-Mcp $ReadToken 'tools/call' 'reserve_stock' (New-ToolBody 'reserve_stock' $reserveArgs.Clone())
+if ($response.Status -ne 403) { Fail "read token, reserve_stock: expected 403, got $($response.Status)" }
+$challenge = Get-Challenge $response
+if ($challenge -notlike "Bearer error=`"insufficient_scope`", scope=`"inventory:write`", resource_metadata=`"$MetadataUrl`"*") {
+    Fail "read token, reserve_stock: unexpected challenge: $challenge"
+}
+Pass 'inventory:read token cannot reserve: 403 insufficient_scope, scope="inventory:write"'
+
+$response = Send-Mcp $WriteToken 'tools/call' 'list_audit_events' (New-ToolBody 'list_audit_events' @{ limit = 1 })
+if (($response.Status -ne 403) -or ((Get-Challenge $response) -notlike '*scope="audit:read"*')) {
+    Fail "write token, list_audit_events: expected 403 for audit:read, got $($response.Status): $($response.Challenges)"
+}
+Pass 'inventory:write token cannot read the audit log: 403, scope="audit:read"'
 
 # The header says a read tool, the body asks for a write: the body decides, the mismatch is refused.
 $response = Send-Mcp $ReadToken 'tools/call' 'search_items' (New-ToolBody 'reserve_stock' $reserveArgs.Clone())

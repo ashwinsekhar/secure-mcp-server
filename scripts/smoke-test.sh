@@ -73,6 +73,8 @@ claims() {
 
 TOKEN="$(mint "$USER_ID" "inventory:write audit:read")"
 READ_TOKEN="$(mint "$USER_ID-reader" "inventory:read")"
+WRITE_TOKEN="$(mint "$USER_ID-writer" "inventory:write")"
+
 # iss and aud come from the issuer's configuration, never from how it was reached.
 reference="$(claims "$TOKEN" | jq -c '{iss, aud}')"
 [[ "$reference" == "$(jq -cn --arg i "$ISSUER" --arg a "$RESOURCE" '{iss: $i, aud: $a}')" ]] \
@@ -175,6 +177,17 @@ send "not-a-valid-token" tools/call search_items "$(tool_body search_items "$sea
 pass "invalid token: 401 invalid_token"
 
 reserve_args="{\"sku\": \"$SKU\", \"warehouse\": \"$WAREHOUSE\", \"quantity\": 1, \"idempotency_key\": \"$KEY\"}"
+
+send "$READ_TOKEN" tools/call reserve_stock "$(tool_body reserve_stock "$reserve_args")"
+[[ "$(cat "$WORK/status")" == 403 ]] || fail "read token, reserve_stock: expected 403, got $(cat "$WORK/status")"
+[[ "$(challenge)" == "Bearer error=\"insufficient_scope\", scope=\"inventory:write\", resource_metadata=\"$METADATA_URL\""* ]] \
+  || fail "read token, reserve_stock: unexpected challenge: $(challenge)"
+pass "inventory:read token cannot reserve: 403 insufficient_scope, scope=\"inventory:write\""
+
+send "$WRITE_TOKEN" tools/call list_audit_events "$(tool_body list_audit_events '{"limit": 1}')"
+[[ "$(cat "$WORK/status")" == 403 && "$(challenge)" == *'scope="audit:read"'* ]] \
+  || fail "write token, list_audit_events: expected 403 for audit:read, got $(cat "$WORK/status"): $(challenge)"
+pass "inventory:write token cannot read the audit log: 403, scope=\"audit:read\""
 
 # The header says a read tool, the body asks for a write: the body decides, the mismatch is refused.
 send "$READ_TOKEN" tools/call search_items "$(tool_body reserve_stock "$reserve_args")"

@@ -178,7 +178,7 @@ class McpToolsIntegrationTest {
 
         assertThat(response.statusCode()).isEqualTo(400);
         assertThat(map(JSON.readValue(response.body(), OBJECT).get("error")).get("message"))
-                .isEqualTo("Mcp-Name header does not match request name/uri");
+                .isEqualTo("Mcp-Name header does not match the tool name in the request body");
     }
 
     // --- Origin: DNS-rebinding protection (docs/adr/0006) -------------------------------------

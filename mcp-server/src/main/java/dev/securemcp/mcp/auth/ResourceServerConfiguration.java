@@ -30,6 +30,7 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
 import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.servlet.function.HandlerFunction;
 import org.springframework.web.servlet.function.RouterFunction;
@@ -52,9 +53,6 @@ public class ResourceServerConfiguration {
 
     /** RS256 is what Spring Authorization Server signs with; ES256 for issuers using EC keys. */
     static final List<SignatureAlgorithm> ALGORITHMS = List.of(SignatureAlgorithm.RS256, SignatureAlgorithm.ES256);
-
-    /** The scope every challenge asks for, and the only one the metadata advertises. */
-    static final List<String> BASIC_SCOPES = List.of("inventory:read");
 
     /**
      * Public discovery documents under /.well-known, in a chain of their own. Spring Security
@@ -87,7 +85,7 @@ public class ResourceServerConfiguration {
                 .authorizeHttpRequests(requests -> requests
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
                         .requestMatchers("/error").permitAll()
-                        .requestMatchers(MCP_PATH).authenticated()
+                        .requestMatchers(MCP_PATH).access(new ToolScopeAuthorizationManager())
                         // Deny by default: nothing else is meant to be reachable.
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(resourceServer -> resourceServer
@@ -98,6 +96,7 @@ public class ResourceServerConfiguration {
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint(challenges)
                         .accessDeniedHandler(challenges))
+                .addFilterBefore(new McpRequestInspectionFilter(MCP_PATH), BearerTokenAuthenticationFilter.class)
                 // Bearer tokens only: no sessions, cookies, CSRF tokens, login forms or Basic auth.
                 .sessionManagement(sessions -> sessions.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .csrf(AbstractHttpConfigurer::disable)
@@ -151,7 +150,7 @@ public class ResourceServerConfiguration {
         Map<String, Object> metadata = new LinkedHashMap<>();
         metadata.put("resource", properties.resource().toString());
         metadata.put("authorization_servers", List.of(properties.issuer().toString()));
-        metadata.put("scopes_supported", BASIC_SCOPES);
+        metadata.put("scopes_supported", ScopePolicy.BASIC_SCOPES);
         metadata.put("bearer_methods_supported", List.of("header"));
         metadata.put("resource_name", "secure-mcp-server inventory");
         Map<String, Object> document = Map.copyOf(metadata);

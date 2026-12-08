@@ -1,8 +1,11 @@
 package dev.securemcp.mcp.auth;
 
 import java.io.IOException;
+import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -10,6 +13,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
@@ -18,13 +22,16 @@ import org.springframework.security.web.access.AccessDeniedHandler;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Writes every 401 and token-related 400 with the WWW-Authenticate challenge the MCP
+ * Writes every 401, 403 and token-related 400 with the WWW-Authenticate challenge the MCP
  * authorization spec asks for (RFC 6750 3, RFC 9728 5.1).
  *
  * <ul>
- * <li>No token: 401, {@code Bearer resource_metadata="...", scope="..."} with no error code.
+ * <li>No token: 401, {@code Bearer resource_metadata="...", scope="..."} with no error code. The
+ *     scope is what the called tool needs, or the basic set ({@link ScopePolicy#challengeScopes}).
  * <li>Invalid, expired or wrong-audience token: 401 with {@code error="invalid_token"}.
  * <li>Token sent in the query string: 400 with {@code error="invalid_request"}.
+ * <li>Valid token without the scope the call needs: 403 with {@code error="insufficient_scope"}
+ *     and every scope the call needs in one challenge.
  * </ul>
  *
  * The resource_metadata URL comes from configuration, never from the request's Host header,
@@ -43,9 +50,12 @@ class BearerChallengeHandler implements AuthenticationEntryPoint, AccessDeniedHa
     @Override
     public void commence(HttpServletRequest request, HttpServletResponse response, AuthenticationException exception)
             throws IOException {
+        McpCall call = McpCall.of(request);
         Map<String, String> challenge = new LinkedHashMap<>();
         challenge.put("resource_metadata", resourceMetadata);
-        challenge.put("scope", String.join(" ", ResourceServerConfiguration.BASIC_SCOPES));
+        // What this call needs if it names one of our tools, so the client asks for the right
+        // scope first time; the basic set otherwise.
+        challenge.put("scope", String.join(" ", sorted(ScopePolicy.challengeScopes(call))));
 
         if (exception instanceof OAuth2AuthenticationException oauth
                 && OAuth2ErrorCodes.INVALID_REQUEST.equals(oauth.getError().getErrorCode())) {
@@ -68,11 +78,41 @@ class BearerChallengeHandler implements AuthenticationEntryPoint, AccessDeniedHa
         }
     }
 
-    /** A valid token on a path closed to everyone: plain 403, there is no scope to ask for. */
     @Override
     public void handle(HttpServletRequest request, HttpServletResponse response, AccessDeniedException exception)
             throws IOException {
-        response.sendError(HttpServletResponse.SC_FORBIDDEN);
+        McpCall call = McpCall.of(request);
+        Set<String> required = ScopePolicy.requiredScopes(call);
+        if (required.isEmpty()) {
+            // Not a scope problem (e.g. a path that is closed to everyone): plain 403.
+            response.sendError(HttpServletResponse.SC_FORBIDDEN);
+            return;
+        }
+        String description = "This call needs scope " + String.join(" ", sorted(required));
+
+        Map<String, String> challenge = new LinkedHashMap<>();
+        challenge.put("error", OAuth2ErrorCodes.INSUFFICIENT_SCOPE);
+        challenge.put("scope", String.join(" ", sorted(required)));
+        challenge.put("resource_metadata", resourceMetadata);
+        challenge.put("error_description", description);
+
+        write(response, HttpServletResponse.SC_FORBIDDEN, challenge, OAuth2ErrorCodes.INSUFFICIENT_SCOPE, description);
+    }
+
+    static List<String> grantedScopes(Authentication authentication) {
+        if (authentication == null) {
+            return List.of();
+        }
+        return authentication.getAuthorities().stream()
+                .map(authority -> authority.getAuthority())
+                .filter(name -> name.startsWith("SCOPE_"))
+                .map(name -> name.substring("SCOPE_".length()))
+                .sorted()
+                .toList();
+    }
+
+    private static List<String> sorted(Collection<String> scopes) {
+        return scopes.stream().sorted().toList();
     }
 
     private static void write(HttpServletResponse response, int status, Map<String, String> challenge, String error,
