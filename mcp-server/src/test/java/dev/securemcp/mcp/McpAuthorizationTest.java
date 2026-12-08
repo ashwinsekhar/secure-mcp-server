@@ -18,11 +18,14 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import com.nimbusds.jose.jwk.RSAKey;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.json.TypeRef;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
@@ -45,8 +48,13 @@ class McpAuthorizationTest {
     private static final Map<String, Object> SEARCH = Map.of("query", "hammer");
     private static final Map<String, Object> AUDIT = Map.of("limit", 1);
 
+    private static final String METRIC = "securemcp.auth.refused";
+
     @LocalServerPort
     int port;
+
+    @Autowired
+    MeterRegistry meters;
 
     private final HttpClient http = HttpClient.newHttpClient();
     private final AtomicInteger ids = new AtomicInteger();
@@ -381,6 +389,136 @@ class McpAuthorizationTest {
 
             assertThat(response.statusCode()).isEqualTo(200);
             assertThat(map(JSON.readValue(response.body(), OBJECT).get("result"))).containsEntry("isError", true);
+        }
+    }
+
+    // --- caller identity, DENIED audit events, and counting refusals -------------------------
+
+    @Nested
+    class Identity {
+
+        @Test
+        void reservationsAndAuditEventsRecordTheTokenSubjectAndClient() throws Exception {
+            String user = subject();
+            String token = token(user, "inventory:write").claim("client_id", "https://client.test/cimd.json").sign();
+
+            callTool(token, "reserve_stock", reservation());
+
+            Map<String, Object> event = latestEventOf(user);
+            assertThat(event).containsEntry("actor", user).containsEntry("client_id", "https://client.test/cimd.json")
+                    .containsEntry("action", "reserve_stock").containsEntry("outcome", "SUCCESS");
+        }
+
+        @Test
+        void azpIsTheClientWhenThereIsNoClientIdClaim() throws Exception {
+            String user = subject();
+            String token = token(user, "inventory:write").claim("client_id", null).claim("azp", "oidc-client").sign();
+
+            callTool(token, "reserve_stock", reservation());
+
+            assertThat(latestEventOf(user)).containsEntry("client_id", "oidc-client");
+        }
+
+        @Test
+        void insufficientScopeWritesADeniedEventForTheCaller() throws Exception {
+            String user = subject();
+            String token = token(user, "inventory:read").sign();
+
+            callTool(token, "reserve_stock", reservation());
+
+            Map<String, Object> event = latestEventOf(user);
+            assertThat(event).containsEntry("actor", user).containsEntry("client_id", "test-client")
+                    .containsEntry("action", "reserve_stock").containsEntry("outcome", "DENIED");
+            assertThat(map(event.get("details"))).isEqualTo(Map.of("reason", "insufficient_scope",
+                    "required_scope", "inventory:write", "granted_scope", "inventory:read"));
+            assertThat(event.toString()).doesNotContain(token);
+        }
+
+        @Test
+        void insufficientScopeIsAlsoCounted() throws Exception {
+            double before = refused("403", "insufficient_scope", "list_audit_events");
+
+            callTool(valid("inventory:write"), "list_audit_events", AUDIT);
+
+            assertThat(refused("403", "insufficient_scope", "list_audit_events")).isEqualTo(before + 1);
+        }
+
+        @Test
+        void invalidTokenIsCountedButWritesNoAuditRow() throws Exception {
+            // Anyone can send these, so a database row each would let anyone flood audit_events.
+            String claimedUser = subject();
+            String forged = token(claimedUser, "inventory:write").sign(TestAuthorizationServer.generate("forged"));
+            Map<String, Object> newestBefore = newestEvent();
+            double countedBefore = refused("401", "invalid_token", "reserve_stock");
+
+            callTool(forged, "reserve_stock", reservation());
+
+            assertThat(newestEvent()).isEqualTo(newestBefore);
+            assertThat(events(claimedUser)).isEmpty();
+            assertThat(refused("401", "invalid_token", "reserve_stock")).isEqualTo(countedBefore + 1);
+        }
+
+        @Test
+        void missingTokenIsCountedButWritesNoAuditRow() throws Exception {
+            Map<String, Object> newestBefore = newestEvent();
+            double countedBefore = refused("401", "missing_token", "reserve_stock");
+
+            for (int i = 0; i < 5; i++) {
+                callTool(null, "reserve_stock", reservation());
+            }
+
+            assertThat(newestEvent()).isEqualTo(newestBefore);
+            assertThat(refused("401", "missing_token", "reserve_stock")).isEqualTo(countedBefore + 5);
+        }
+
+        @Test
+        void clientSuppliedToolNamesDoNotBecomeMetricTags() throws Exception {
+            String invented = "invented_" + UUID.randomUUID().toString().substring(0, 8);
+            double before = refused("401", "missing_token", "unknown");
+
+            callTool(null, invented, Map.of());
+
+            assertThat(refused("401", "missing_token", "unknown")).isEqualTo(before + 1);
+            assertThat(meters.find(METRIC).tag("tool", invented).counters()).isEmpty();
+        }
+
+        @Test
+        void tokenInTheQueryStringIsCountedButWritesNoAuditRow() throws Exception {
+            Map<String, Object> newestBefore = newestEvent();
+            double countedBefore = refused("400", "invalid_request", "search_items");
+
+            post("/mcp?access_token=" + valid("inventory:read"), toolHeaders(null, "search_items"),
+                    toolCallBody("search_items", SEARCH));
+
+            assertThat(newestEvent()).isEqualTo(newestBefore);
+            assertThat(refused("400", "invalid_request", "search_items")).isEqualTo(countedBefore + 1);
+        }
+
+        private double refused(String status, String reason, String tool) {
+            Counter counter = meters.find(METRIC).tags("status", status, "reason", reason, "tool", tool).counter();
+            return counter == null ? 0 : counter.count();
+        }
+
+        /** The newest audit event of anyone (list_audit_events itself writes none). */
+        private Map<String, Object> newestEvent() throws Exception {
+            HttpResponse<String> response = callTool(valid("audit:read"), "list_audit_events", Map.of("limit", 1));
+            List<Map<String, Object>> events = list(map(map(JSON.readValue(response.body(), OBJECT).get("result"))
+                    .get("structuredContent")).get("events"));
+            return events.isEmpty() ? null : events.getFirst();
+        }
+
+        private Map<String, Object> latestEventOf(String actor) throws Exception {
+            List<Map<String, Object>> events = events(actor);
+            assertThat(events).as("audit events of %s", actor).isNotEmpty();
+            return events.getFirst();
+        }
+
+        private List<Map<String, Object>> events(String actor) throws Exception {
+            HttpResponse<String> response = callTool(valid("audit:read"), "list_audit_events",
+                    Map.of("actor", actor, "limit", 100));
+            assertThat(response.statusCode()).isEqualTo(200);
+            return list(map(map(JSON.readValue(response.body(), OBJECT).get("result")).get("structuredContent"))
+                    .get("events"));
         }
     }
 

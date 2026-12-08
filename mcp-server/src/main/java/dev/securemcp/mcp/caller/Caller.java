@@ -9,8 +9,8 @@ import java.util.Objects;
  */
 public record Caller(String actor, String clientId) {
 
-    /** The caller until authorization exists. */
-    public static final Caller ANONYMOUS = new Caller("anonymous", null);
+    /** Recorded only if a tool fails before it knows who called (a wiring bug: every /mcp call is authenticated). */
+    public static final Caller UNKNOWN = new Caller("unknown", null);
 
     public Caller {
         Objects.requireNonNull(actor, "actor");

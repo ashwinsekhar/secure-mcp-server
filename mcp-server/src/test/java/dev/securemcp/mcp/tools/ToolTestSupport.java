@@ -4,12 +4,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Map;
 
+import dev.securemcp.mcp.caller.Caller;
+import dev.securemcp.mcp.caller.CallerResolver;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.json.schema.JsonSchemaValidator.ValidationResponse;
 import io.modelcontextprotocol.modern.McpSchema.CallToolResult;
 import io.modelcontextprotocol.modern.McpSchema.TextContent;
 
 final class ToolTestSupport {
+
+    /** Every unit-tested call comes from this user, with no client. */
+    static final CallerResolver CALLERS = context -> new Caller("anonymous", null);
 
     private ToolTestSupport() {
     }

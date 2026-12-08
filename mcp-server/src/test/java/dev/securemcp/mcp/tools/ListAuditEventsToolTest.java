@@ -14,7 +14,6 @@ import java.util.Map;
 import dev.securemcp.inventory.AuditEvent;
 import dev.securemcp.inventory.AuditEventRepository;
 import dev.securemcp.inventory.AuditOutcome;
-import dev.securemcp.mcp.caller.AnonymousCallerResolver;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -33,7 +32,7 @@ class ListAuditEventsToolTest {
 
     @BeforeEach
     void setUp() {
-        tool = new ListAuditEventsTool(new AnonymousCallerResolver(), audit);
+        tool = new ListAuditEventsTool(ToolTestSupport.CALLERS, audit);
     }
 
     private static AuditEvent event(long id, String clientId, String target) {

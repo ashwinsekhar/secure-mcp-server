@@ -17,7 +17,6 @@ import dev.securemcp.inventory.StockLevel;
 import dev.securemcp.inventory.StockLevelRepository;
 import dev.securemcp.inventory.Warehouse;
 import dev.securemcp.inventory.WarehouseRepository;
-import dev.securemcp.mcp.caller.AnonymousCallerResolver;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -43,7 +42,7 @@ class GetStockLevelToolTest {
 
     @BeforeEach
     void setUp() {
-        tool = new GetStockLevelTool(new AnonymousCallerResolver(), items, warehouses, stock);
+        tool = new GetStockLevelTool(ToolTestSupport.CALLERS, items, warehouses, stock);
     }
 
     @Test

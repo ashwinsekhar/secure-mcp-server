@@ -76,7 +76,7 @@ public abstract class InventoryTool {
     }
 
     public final CallToolResult call(McpRequestContext context, Map<String, Object> rawArguments) {
-        Caller caller = Caller.ANONYMOUS;
+        Caller caller = Caller.UNKNOWN;
         try {
             caller = callers.resolve(context);
             return execute(caller, new ToolArguments(rawArguments, argumentNames));

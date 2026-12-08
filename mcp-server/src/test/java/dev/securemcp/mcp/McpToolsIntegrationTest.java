@@ -35,9 +35,12 @@ class McpToolsIntegrationTest {
 
     private static final String PROTOCOL_VERSION = "2026-07-28";
 
+    /** Unique per run, so the audit assertions see only this class's events. */
+    private static final String SUBJECT = "tools-it-" + UUID.randomUUID();
+
     /** Every scope, so these tests exercise the tools; McpAuthorizationTest covers the scope checks. */
     private static final String TOKEN = TestAuthorizationServer
-            .token("tools-it", "inventory:write audit:read").expiresAt(Instant.now().plus(Duration.ofHours(1))).sign();
+            .token(SUBJECT, "inventory:write audit:read").expiresAt(Instant.now().plus(Duration.ofHours(1))).sign();
     private static final McpJsonMapper JSON = McpJsonDefaults.getMapper();
     private static final TypeRef<Map<String, Object>> OBJECT = new TypeRef<>() {
     };
@@ -140,19 +143,20 @@ class McpToolsIntegrationTest {
         callTool("reserve_stock", Map.of("sku", "PPR-5001", "warehouse", "SOUTH", "quantity", 1, "idempotency_key", key));
         callTool("reserve_stock", Map.of("sku", "PPR-5001", "warehouse", "SOUTH", "quantity", 1, "idempotency_key", key));
 
-        Map<String, Object> page = map(callTool("list_audit_events", Map.of("actor", "anonymous", "limit", 2))
+        Map<String, Object> page = map(callTool("list_audit_events", Map.of("actor", SUBJECT, "limit", 2))
                 .get("structuredContent"));
 
         List<Map<String, Object>> events = list(page.get("events"));
         assertThat(events).extracting(event -> map(event.get("details")).get("replayed")).containsExactly(true, false);
         assertThat(events).allSatisfy(event -> {
             assertThat(event).containsEntry("action", "reserve_stock").containsEntry("target", "PPR-5001@SOUTH")
-                    .containsEntry("outcome", "SUCCESS").containsEntry("client_id", null);
+                    .containsEntry("outcome", "SUCCESS").containsEntry("actor", SUBJECT)
+                    .containsEntry("client_id", "test-client");
             assertThat(map(event.get("details"))).containsEntry("idempotency_key", key);
         });
         assertThat(page.get("next_before_id")).isInstanceOf(Number.class);
 
-        Map<String, Object> older = map(callTool("list_audit_events", Map.of("actor", "anonymous", "limit", 2,
+        Map<String, Object> older = map(callTool("list_audit_events", Map.of("actor", SUBJECT, "limit", 2,
                 "before_id", page.get("next_before_id"))).get("structuredContent"));
         assertThat(list(older.get("events"))).noneSatisfy(event ->
                 assertThat(map(event.get("details")).get("idempotency_key")).isEqualTo(key));

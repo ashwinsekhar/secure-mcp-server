@@ -228,10 +228,15 @@ expected=$(( $(jq '.levels[0].reserved' <<<"$before") + 1 ))
 check "stock was reserved once, not twice (the refused calls reserved nothing)" "$after" \
   ".levels[0].reserved == $expected"
 
-audit="$(call list_audit_events '{"actor": "anonymous", "limit": 2}')" || exit 1
-check "list_audit_events shows the call and its replay, newest first" "$audit" \
-  "[.events[] | select(.action == \"reserve_stock\" and .details.idempotency_key == \"$KEY\") | .details.replayed]
-   == [true, false]"
+audit="$(call list_audit_events "{\"actor\": \"$USER_ID\", \"limit\": 2}")" || exit 1
+check "list_audit_events shows the call and its replay under the token's user and client" "$audit" \
+  "[.events[] | select(.action == \"reserve_stock\" and .details.idempotency_key == \"$KEY\")
+   | [.details.replayed, .actor, .client_id]] == [[true, \"$USER_ID\", \"smoke-test\"], [false, \"$USER_ID\", \"smoke-test\"]]"
+
+denied="$(call list_audit_events "{\"actor\": \"$USER_ID-reader\", \"limit\": 1}")" || exit 1
+check "the refused reservation is in the audit log as DENIED, without the token" "$denied" \
+  ".events[0] | .outcome == \"DENIED\" and .action == \"reserve_stock\"
+   and .details.reason == \"insufficient_scope\" and (tostring | contains(\"$READ_TOKEN\") | not)"
 
 # The protocol headers are not optional: without MCP-Protocol-Version the server must refuse.
 status="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$MCP_URL" -H "Content-Type: application/json" \

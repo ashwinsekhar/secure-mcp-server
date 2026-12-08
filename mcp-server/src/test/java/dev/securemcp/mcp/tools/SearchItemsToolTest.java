@@ -14,7 +14,6 @@ import java.util.Map;
 
 import dev.securemcp.inventory.Item;
 import dev.securemcp.inventory.ItemRepository;
-import dev.securemcp.mcp.caller.AnonymousCallerResolver;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -32,7 +31,7 @@ class SearchItemsToolTest {
 
     @BeforeEach
     void setUp() {
-        tool = new SearchItemsTool(new AnonymousCallerResolver(), items);
+        tool = new SearchItemsTool(ToolTestSupport.CALLERS, items);
     }
 
     @Test

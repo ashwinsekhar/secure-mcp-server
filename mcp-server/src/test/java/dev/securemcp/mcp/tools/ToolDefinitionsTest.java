@@ -10,7 +10,6 @@ import dev.securemcp.inventory.ItemRepository;
 import dev.securemcp.inventory.ReservationService;
 import dev.securemcp.inventory.StockLevelRepository;
 import dev.securemcp.inventory.WarehouseRepository;
-import dev.securemcp.mcp.caller.AnonymousCallerResolver;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.json.schema.JsonSchemaValidator.ValidationResponse;
 import io.modelcontextprotocol.modern.McpSchema.Tool;
@@ -20,13 +19,13 @@ import org.junit.jupiter.api.Test;
 class ToolDefinitionsTest {
 
     private final List<InventoryTool> tools = List.of(
-            new SearchItemsTool(new AnonymousCallerResolver(), mock(ItemRepository.class)),
-            new GetStockLevelTool(new AnonymousCallerResolver(), mock(ItemRepository.class),
+            new SearchItemsTool(ToolTestSupport.CALLERS, mock(ItemRepository.class)),
+            new GetStockLevelTool(ToolTestSupport.CALLERS, mock(ItemRepository.class),
                     mock(WarehouseRepository.class), mock(StockLevelRepository.class)),
-            new ReserveStockTool(new AnonymousCallerResolver(), mock(ReservationService.class),
+            new ReserveStockTool(ToolTestSupport.CALLERS, mock(ReservationService.class),
                     mock(ItemRepository.class), mock(WarehouseRepository.class), mock(StockLevelRepository.class),
                     mock(AuditEventRepository.class)),
-            new ListAuditEventsTool(new AnonymousCallerResolver(), mock(AuditEventRepository.class)));
+            new ListAuditEventsTool(ToolTestSupport.CALLERS, mock(AuditEventRepository.class)));
 
     @Test
     void namesMatchTheProjectGuide() {

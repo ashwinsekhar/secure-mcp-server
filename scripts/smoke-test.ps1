@@ -306,10 +306,18 @@ $after = Invoke-Tool 'get_stock_level' @{ sku = $Sku; warehouse = $Warehouse }
 Assert-True 'stock was reserved once, not twice (the refused calls reserved nothing)' `
     ($after.levels[0].reserved -eq ($before.levels[0].reserved + 1)) $after
 
-$audit = Invoke-Tool 'list_audit_events' @{ actor = 'anonymous'; limit = 2 }
+$audit = Invoke-Tool 'list_audit_events' @{ actor = $UserId; limit = 2 }
 $ours = @($audit.events | Where-Object { $_.action -eq 'reserve_stock' -and $_.details.idempotency_key -eq $Key })
-Assert-True 'list_audit_events shows the call and its replay, newest first' `
-    (($ours.Count -eq 2) -and ($ours[0].details.replayed -eq $true) -and ($ours[1].details.replayed -eq $false)) $audit
+Assert-True "list_audit_events shows the call and its replay under the token's user and client" `
+    (($ours.Count -eq 2) -and ($ours[0].details.replayed -eq $true) -and ($ours[1].details.replayed -eq $false) -and
+     (@($ours | Where-Object { $_.actor -eq $UserId -and $_.client_id -eq 'smoke-test' }).Count -eq 2)) $audit
+
+$denied = Invoke-Tool 'list_audit_events' @{ actor = "$UserId-reader"; limit = 1 }
+$event = @($denied.events)[0]
+Assert-True 'the refused reservation is in the audit log as DENIED, without the token' `
+    (($event.outcome -eq 'DENIED') -and ($event.action -eq 'reserve_stock') -and
+     ($event.details.reason -eq 'insufficient_scope') -and
+     (-not (($event | ConvertTo-Json -Depth 10 -Compress).Contains($ReadToken)))) $denied
 
 # The protocol headers are not optional: without MCP-Protocol-Version the server must refuse.
 $noVersion = Send-Post @{ 'Accept' = 'application/json, text/event-stream'; 'Mcp-Method' = 'tools/list'; 'Authorization' = "Bearer $($script:Token)" } `

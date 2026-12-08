@@ -13,6 +13,11 @@ import com.nimbusds.jose.proc.DefaultJOSEObjectTypeVerifier;
 import com.nimbusds.jose.proc.JWSVerificationKeySelector;
 import com.nimbusds.jose.proc.SecurityContext;
 import com.nimbusds.jwt.proc.DefaultJWTProcessor;
+import dev.securemcp.inventory.AuditEventRepository;
+import dev.securemcp.mcp.caller.TransportContextCallerResolver;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.modelcontextprotocol.common.McpTransportContext;
+import io.modelcontextprotocol.server.McpTransportContextExtractor;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -24,17 +29,21 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
 import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.servlet.function.HandlerFunction;
 import org.springframework.web.servlet.function.RouterFunction;
 import org.springframework.web.servlet.function.RouterFunctions;
+import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
 
 /**
@@ -78,9 +87,10 @@ public class ResourceServerConfiguration {
 
     @Bean
     @Order(2)
-    SecurityFilterChain mcpSecurity(HttpSecurity http, AuthProperties properties, JwtDecoder jwtDecoder)
-            throws Exception {
-        BearerChallengeHandler challenges = new BearerChallengeHandler(properties);
+    SecurityFilterChain mcpSecurity(HttpSecurity http, AuthProperties properties, JwtDecoder jwtDecoder,
+            AuditEventRepository audit, MeterRegistry meters) throws Exception {
+        BearerChallengeHandler challenges = new BearerChallengeHandler(properties,
+                new RefusedCallRecorder(audit, meters));
         http
                 .authorizeHttpRequests(requests -> requests
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
@@ -166,5 +176,22 @@ public class ResourceServerConfiguration {
             routes.GET(AuthProperties.METADATA_PATH + properties.resourcePath(), handler);
         }
         return routes.build();
+    }
+
+    /**
+     * Hands the validated caller to the tools. Runs on the request thread inside the security
+     * filter chain, where the authentication is available; the tools read it back through
+     * {@link TransportContextCallerResolver}.
+     */
+    @Bean
+    McpTransportContextExtractor<ServerRequest> callerContextExtractor() {
+        return request -> {
+            Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+            if (authentication instanceof JwtAuthenticationToken jwt) {
+                return McpTransportContext.create(
+                        Map.of(TransportContextCallerResolver.KEY, TokenCallers.from(jwt.getToken())));
+            }
+            return McpTransportContext.EMPTY;
+        };
     }
 }

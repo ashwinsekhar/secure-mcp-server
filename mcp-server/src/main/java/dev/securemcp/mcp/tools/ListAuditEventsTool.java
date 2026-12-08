@@ -43,8 +43,8 @@ public class ListAuditEventsTool extends InventoryTool {
             call again with `before_id` set to that value and the same `actor`. When it is null you \
             have reached the oldest matching event.
 
-            Example: {"actor": "anonymous", "limit": 2} returns \
-            {"events": [{"occurred_at": "2026-12-07T10:15:30Z", "actor": "anonymous", \
+            Example: {"actor": "user-42", "limit": 2} returns \
+            {"events": [{"occurred_at": "2026-12-07T10:15:30Z", "actor": "user-42", \
             "client_id": null, "action": "reserve_stock", "target": "TL-2001@NORTH", \
             "outcome": "SUCCESS", "details": {"idempotency_key": "6f1c2a9e-0b7d-4c1e-9a55-2f0d8c3b7e41", \
             "quantity": 3, "result": "RESERVED", "replayed": false}}, ...], "next_before_id": 41}""";
@@ -57,7 +57,7 @@ public class ListAuditEventsTool extends InventoryTool {
                   "type": "string",
                   "minLength": 1,
                   "maxLength": %d,
-                  "description": "Only events by this user, e.g. \\"anonymous\\"."
+                  "description": "Only events by this user, e.g. \\"user-42\\"."
                 },
                 "before_id": {
                   "type": "integer",

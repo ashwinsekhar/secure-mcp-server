@@ -29,7 +29,6 @@ import dev.securemcp.inventory.StockLevel;
 import dev.securemcp.inventory.StockLevelRepository;
 import dev.securemcp.inventory.Warehouse;
 import dev.securemcp.inventory.WarehouseRepository;
-import dev.securemcp.mcp.caller.AnonymousCallerResolver;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -65,7 +64,7 @@ class ReserveStockToolTest {
 
     @BeforeEach
     void setUp() {
-        tool = new ReserveStockTool(new AnonymousCallerResolver(), reservations, items, warehouses, stock, audit);
+        tool = new ReserveStockTool(ToolTestSupport.CALLERS, reservations, items, warehouses, stock, audit);
     }
 
     private static Map<String, Object> threeHammers() {
