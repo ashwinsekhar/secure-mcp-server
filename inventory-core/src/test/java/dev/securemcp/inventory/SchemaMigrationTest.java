@@ -82,6 +82,41 @@ class SchemaMigrationTest {
     }
 
     @Test
+    void reservationKeysAreUniquePerClientAndActor() {
+        insertReservation("client-a", "user-1", "key-00000001");
+        insertReservation("client-b", "user-1", "key-00000001");
+        insertReservation("client-a", "user-2", "key-00000001");
+
+        assertThatThrownBy(() -> insertReservation("client-a", "user-1", "key-00000001"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("reservations_client_actor_key_unique");
+    }
+
+    @Test
+    void reservationKeysAreUniqueForAnonymousCallersToo() {
+        // NULLS NOT DISTINCT: a plain UNIQUE would accept both rows, since NULL <> NULL.
+        insertReservation(null, "anonymous", "key-00000001");
+
+        assertThatThrownBy(() -> insertReservation(null, "anonymous", "key-00000001"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("reservations_client_actor_key_unique");
+    }
+
+    @Test
+    void reservationKeyFormatIsEnforced() {
+        assertThatThrownBy(() -> insertReservation("client-a", "user-1", "bad key!"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    private void insertReservation(String clientId, String actor, String key) {
+        jdbc.sql("""
+                INSERT INTO reservations
+                    (client_id, idempotency_key, actor, sku, warehouse_code, quantity, request_hash, result)
+                VALUES (:clientId, :key, :actor, 'TST-000001', 'TEST-WH', 1, repeat('a', 64), 'RESERVED')
+                """).param("clientId", clientId).param("actor", actor).param("key", key).update();
+    }
+
+    @Test
     void auditEventsRejectUpdate() {
         appendOneAuditEvent();
         assertThatThrownBy(() -> jdbc.sql("UPDATE audit_events SET outcome = 'SUCCESS'").update())
