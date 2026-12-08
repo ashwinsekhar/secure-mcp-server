@@ -175,6 +175,24 @@ class McpToolsIntegrationTest {
                 .isEqualTo("Mcp-Name header does not match request name/uri");
     }
 
+    // --- Origin: DNS-rebinding protection (docs/adr/0006) -------------------------------------
+
+    @Test
+    void localBrowserOriginIsAllowed() throws Exception {
+        Map<String, String> headers = baseHeaders("tools/list");
+        headers.put("Origin", "http://localhost:6274");
+
+        assertThat(post(headers, body("tools/list", Map.of())).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void foreignOriginIsRejectedWith403() throws Exception {
+        Map<String, String> headers = baseHeaders("tools/list");
+        headers.put("Origin", "http://evil.example");
+
+        assertThat(post(headers, body("tools/list", Map.of())).statusCode()).isEqualTo(403);
+    }
+
     // --- helpers -----------------------------------------------------------------------------
 
     private int reservedOf(String sku, String warehouse) throws Exception {

@@ -24,3 +24,11 @@ management:
       # /actuator/health/liveness and /readiness, for orchestrators that distinguish them.
       probes:
         enabled: true
+
+securemcp:
+  mcp:
+    # Browser origins allowed to call /mcp (docs/adr/0006). Requests without an Origin header
+    # are not affected. Default: localhost and 127.0.0.1 on any port, over http.
+    allowed-origins:
+      - "http://localhost:*"
+      - "http://127.0.0.1:*"

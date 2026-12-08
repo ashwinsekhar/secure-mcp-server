@@ -80,14 +80,23 @@ downgrade.
     --method tools/call --tool-name search_items --tool-arg query=hammer
   ```
 
-  Checked with the CLI mode. The web UI is untested; if it calls the server from the browser,
-  the server's default `Origin` check refuses it (see ADR 0006).
+  Checked with the CLI mode. The web UI is untested. Browser clients are allowed from
+  `http://localhost:*` and `http://127.0.0.1:*` by default (`securemcp.mcp.allowed-origins`,
+  see ADR 0006).
 - **Conformance suite** (`@modelcontextprotocol/conformance` 0.1.16) has no 2026-07-28
   server scenarios yet; all 30 target 2025-06-18 or 2025-11-25. Result: 1 check passed,
   30 scenarios failed. 29 of them fail at their first request, the 2025 `initialize`, for
-  the reason above. The 30th, `dns-rebinding-protection`, rejects a foreign `Origin` (pass)
-  but also rejected `Origin: http://localhost:8080` with 403 (fail), see ADR 0006.
+  the reason above. The 30th, `dns-rebinding-protection`, before and after the Origin
+  allowlist (ADR 0006):
+
+  | Check | Before | After |
+  |---|---|---|
+  | Foreign Host/Origin rejected | pass (403) | pass (403) |
+  | Localhost Host/Origin accepted | fail: 403 `Invalid Origin header` | fail: 400 `Missing required header: Mcp-Method` |
+
+  The Origin check now accepts localhost; the remaining failure is the 2025 handshake.
   Reproduce: `npx @modelcontextprotocol/conformance@0.1.16 server --url http://localhost:8080/mcp`
+  (add `--scenario dns-rebinding-protection` for the one above).
 
 
 ## Design decisions

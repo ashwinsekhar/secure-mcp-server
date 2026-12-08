@@ -53,6 +53,38 @@ retry. A CI job builds the image and runs it on every push.
   (a job for Dependabot or Renovate later).
 - The smoke test keeps state between local runs (it reserves 1 unit per run).
   `docker compose down -v` resets to the demo data.
-- The MCP SDK refuses any request with an `Origin` header unless that origin is allowed,
-  and none is configured. Non-browser clients send no Origin and are unaffected; a browser
-  client calling the server directly gets 403 until an allow-list is configured.
+
+## Addendum: Origin allowlist (2026-12-08)
+
+**Finding.** The MCP spec requires servers to validate `Origin` to stop DNS rebinding.
+The SDK's default validator allows no origin at all, so every request carrying an `Origin`
+got 403, including `http://localhost:8080`. Non-browser clients send no `Origin` and were
+unaffected; a local browser client (an Inspector web UI, say) could not connect.
+
+**Decision.** `securemcp.mcp.allowed-origins` lists the allowed origins, by default
+`http://localhost:*` and `http://127.0.0.1:*` (any port, http only). It is passed to the
+SDK's `DefaultServerTransportSecurityValidator`, which Spring AI uses when a
+`ServerHttpHeaderValidator` bean exists.
+
+- Requests without `Origin` are still allowed: that is how non-browser clients call.
+- Any other origin still gets 403, including look-alikes such as
+  `http://localhost.evil.example`, `https://localhost:8080` and `null`.
+- Malformed entries (`*`, a path, a trailing slash) fail startup instead of silently
+  matching nothing.
+- `Host` is not checked. Behind the load balancer it will be the public name, and a
+  browser making a rebinding attack always sends `Origin` on these POSTs.
+- A deployment that serves a browser client sets its own list; production with no browser
+  clients can set an empty list.
+
+**Conformance, scenario `dns-rebinding-protection`** (`@modelcontextprotocol/conformance`
+0.1.16, `--scenario dns-rebinding-protection`):
+
+| Check | Before | After |
+|---|---|---|
+| DNSRebindingRejected (foreign Host/Origin refused) | pass (403) | pass (403) |
+| LocalhostHostAccepted (localhost Host/Origin accepted) | fail: 403 `Invalid Origin header` | fail: 400 `Missing required header: Mcp-Method` |
+
+The remaining failure is not about `Origin`. The scenario sends a 2025-11-25 `initialize`,
+which this 2026-07-28-only server refuses (ADR 0001). The same localhost `Origin` on a
+2026-07-28 request now gets 200, and a foreign one 403. `OriginValidationTest` and
+`McpToolsIntegrationTest` cover both.
