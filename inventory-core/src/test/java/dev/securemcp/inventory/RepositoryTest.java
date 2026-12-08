@@ -10,7 +10,7 @@ import org.springframework.boot.jdbc.test.autoconfigure.JdbcTest;
 import org.springframework.context.annotation.Import;
 
 /**
- * JDBC slice against the Testcontainers Postgres, with Flyway applied and all repositories.
+ * JDBC slice against the Testcontainers Postgres, with Flyway applied and every bean of this module.
  * Each test runs in a transaction that is rolled back, so tests can change data freely.
  * Every class uses the same annotation, so Spring caches one context (and one container).
  */
@@ -18,7 +18,6 @@ import org.springframework.context.annotation.Import;
 @Retention(RetentionPolicy.RUNTIME)
 @JdbcTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({PostgresTestConfiguration.class, WarehouseRepository.class, ItemRepository.class,
-        StockLevelRepository.class, AuditEventRepository.class})
+@Import({PostgresTestConfiguration.class, InventoryCoreConfiguration.class})
 @interface RepositoryTest {
 }

@@ -1,0 +1,181 @@
+package dev.securemcp.mcp;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import io.modelcontextprotocol.json.McpJsonDefaults;
+import io.modelcontextprotocol.json.McpJsonMapper;
+import io.modelcontextprotocol.json.TypeRef;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+
+/**
+ * Starts the application with a real Postgres and calls every tool over HTTP exactly as a
+ * 2026-07-28 client would: one stateless POST per call, no initialize handshake, no session,
+ * the method and tool name repeated in headers, and the protocol version in both a header
+ * and the request's _meta.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(PostgresTestConfiguration.class)
+class McpToolsIntegrationTest {
+
+    private static final String PROTOCOL_VERSION = "2026-07-28";
+    private static final McpJsonMapper JSON = McpJsonDefaults.getMapper();
+    private static final TypeRef<Map<String, Object>> OBJECT = new TypeRef<>() {
+    };
+
+    @Value("${local.server.port}")
+    int port;
+
+    private final HttpClient http = HttpClient.newHttpClient();
+    private final AtomicInteger ids = new AtomicInteger();
+
+    // --- discovery ---------------------------------------------------------------------------
+
+    @Test
+    void listsTheToolsWithInputAndOutputSchemas() throws Exception {
+        Map<String, Object> result = rpcResult("tools/list", null, Map.of());
+
+        List<Map<String, Object>> tools = list(result.get("tools"));
+        assertThat(tools).extracting(tool -> tool.get("name"))
+                .containsExactlyInAnyOrder("search_items", "get_stock_level");
+        assertThat(tools).allSatisfy(tool -> assertThat(tool).containsKeys("inputSchema", "outputSchema", "description"));
+    }
+
+    // --- read-only tools ---------------------------------------------------------------------
+
+    @Test
+    void searchItemsReturnsStructuredContentAndTheSameJsonAsText() throws Exception {
+        Map<String, Object> result = callTool("search_items", Map.of("query", "hammer"));
+
+        assertThat(result.get("isError")).isNotEqualTo(true);
+        Map<String, Object> structured = map(result.get("structuredContent"));
+        assertThat(list(structured.get("items"))).extracting(item -> item.get("sku")).containsExactly("TL-2001");
+        // Clients that ignore structured content get the same data as text (added by the SDK).
+        String text = (String) list(result.get("content")).getFirst().get("text");
+        assertThat(JSON.readValue(text, OBJECT)).isEqualTo(structured);
+    }
+
+    @Test
+    void getStockLevelListsTheWarehousesThatCarryTheItem() throws Exception {
+        // FST-1007 is seeded in NORTH (75) and SOUTH (45) only, and no test reserves it.
+        Map<String, Object> structured = map(callTool("get_stock_level", Map.of("sku", "FST-1007")).get("structuredContent"));
+
+        assertThat(structured).containsEntry("unit", "pack");
+        assertThat(list(structured.get("levels"))).containsExactly(
+                Map.of("warehouse", "NORTH", "on_hand", 75, "reserved", 0, "available", 75),
+                Map.of("warehouse", "SOUTH", "on_hand", 45, "reserved", 0, "available", 45));
+    }
+
+    @Test
+    void unknownSkuIsAToolErrorNotAProtocolError() throws Exception {
+        Map<String, Object> result = callTool("get_stock_level", Map.of("sku", "TL-9999"));
+
+        assertThat(result).containsEntry("isError", true);
+        assertThat((String) list(result.get("content")).getFirst().get("text")).startsWith("Unknown SKU 'TL-9999'");
+    }
+
+    @Test
+    void argumentsThatBreakTheInputSchemaAreRejectedByTheSdkAsAToolError() throws Exception {
+        Map<String, Object> result = callTool("search_items", Map.of("query", "pen", "limit", 500));
+
+        assertThat(result).containsEntry("isError", true);
+        assertThat((String) list(result.get("content")).getFirst().get("text")).startsWith("Invalid arguments");
+    }
+
+    // --- protocol: what 2026-07-28 requires of every request --------------------------------
+
+    @Test
+    void requestWithoutProtocolVersionHeaderIsRejected() throws Exception {
+        Map<String, String> headers = toolHeaders("search_items");
+        headers.remove("MCP-Protocol-Version");
+
+        HttpResponse<String> response = post(headers, toolCallBody("search_items", Map.of("query", "pen")));
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(JSON.readValue(response.body(), OBJECT)).containsKey("error").doesNotContainKey("result");
+    }
+
+    @Test
+    void toolNameHeaderMustMatchTheBody() throws Exception {
+        HttpResponse<String> response = post(toolHeaders("list_audit_events"),
+                toolCallBody("search_items", Map.of("query", "pen")));
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(map(JSON.readValue(response.body(), OBJECT).get("error")).get("message"))
+                .isEqualTo("Mcp-Name header does not match request name/uri");
+    }
+
+    // --- helpers -----------------------------------------------------------------------------
+
+    private Map<String, Object> callTool(String name, Map<String, Object> arguments) throws Exception {
+        return rpcResult("tools/call", name, Map.of("name", name, "arguments", arguments));
+    }
+
+    /** Sends one JSON-RPC request with the headers 2026-07-28 requires and returns its result. */
+    private Map<String, Object> rpcResult(String method, String toolName, Map<String, Object> params) throws Exception {
+        Map<String, String> headers = toolName == null ? baseHeaders(method) : toolHeaders(toolName);
+        HttpResponse<String> response = post(headers, body(method, params));
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+        Map<String, Object> envelope = JSON.readValue(response.body(), OBJECT);
+        assertThat(envelope).as(response.body()).containsKey("result");
+        return map(envelope.get("result"));
+    }
+
+    private static Map<String, String> baseHeaders(String method) {
+        Map<String, String> headers = new LinkedHashMap<>();
+        headers.put("Content-Type", "application/json");
+        headers.put("Accept", "application/json, text/event-stream");
+        headers.put("MCP-Protocol-Version", PROTOCOL_VERSION);
+        headers.put("Mcp-Method", method);
+        return headers;
+    }
+
+    private static Map<String, String> toolHeaders(String toolName) {
+        Map<String, String> headers = baseHeaders("tools/call");
+        headers.put("Mcp-Name", toolName);
+        return headers;
+    }
+
+    private String toolCallBody(String name, Map<String, Object> arguments) throws IOException {
+        return body("tools/call", Map.of("name", name, "arguments", arguments));
+    }
+
+    private String body(String method, Map<String, Object> params) throws IOException {
+        Map<String, Object> withMeta = new LinkedHashMap<>(params);
+        // Stateless: every request carries what the initialize handshake used to establish.
+        withMeta.put("_meta", Map.of(
+                "io.modelcontextprotocol/protocolVersion", PROTOCOL_VERSION,
+                "io.modelcontextprotocol/clientCapabilities", Map.of()));
+        return JSON.writeValueAsString(Map.of("jsonrpc", "2.0", "id", ids.incrementAndGet(), "method", method,
+                "params", withMeta));
+    }
+
+    private HttpResponse<String> post(Map<String, String> headers, String body) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/mcp"))
+                .POST(HttpRequest.BodyPublishers.ofString(body));
+        headers.forEach(request::header);
+        return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> map(Object value) {
+        return (Map<String, Object>) value;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> list(Object value) {
+        return (List<Map<String, Object>>) value;
+    }
+}
