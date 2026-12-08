@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -77,29 +78,54 @@ class AuditEventRepositoryTest {
 
     @Test
     void pagesNewestFirstWithKeyset() {
+        // Other test classes commit audit events that can never be deleted (the table is
+        // append-only), so exact paging to the last page uses an actor no other test uses.
+        String actor = uniqueActor("pager");
         for (int i = 1; i <= 5; i++) {
-            audit.append(new NewAuditEvent("user-1", null, "action-" + i, null, AuditOutcome.SUCCESS, null));
+            audit.append(new NewAuditEvent(actor, null, "action-" + i, null, AuditOutcome.SUCCESS, null));
         }
 
-        List<AuditEvent> first = audit.findPage(null, null, 2);
+        List<AuditEvent> first = audit.findPage(actor, null, 2);
         assertThat(first).extracting(AuditEvent::action).containsExactly("action-5", "action-4");
 
-        List<AuditEvent> second = audit.findPage(null, first.getLast().id(), 2);
+        List<AuditEvent> second = audit.findPage(actor, first.getLast().id(), 2);
         assertThat(second).extracting(AuditEvent::action).containsExactly("action-3", "action-2");
 
-        List<AuditEvent> third = audit.findPage(null, second.getLast().id(), 2);
+        List<AuditEvent> third = audit.findPage(actor, second.getLast().id(), 2);
         assertThat(third).extracting(AuditEvent::action).containsExactly("action-1");
     }
 
     @Test
-    void filtersByActor() {
-        audit.append(new NewAuditEvent("alice", null, "search_items", null, AuditOutcome.SUCCESS, null));
-        audit.append(new NewAuditEvent("bob", null, "reserve_stock", null, AuditOutcome.DENIED, null));
-        audit.append(new NewAuditEvent("alice", null, "get_stock_level", null, AuditOutcome.SUCCESS, null));
+    void pagesWithoutActorFilterFollowTheSameCursor() {
+        // Unfiltered, older events committed by other tests may follow ours, so only our own
+        // events (always the newest) are asserted.
+        String actor = uniqueActor("unfiltered");
+        for (int i = 1; i <= 3; i++) {
+            audit.append(new NewAuditEvent(actor, null, "action-" + i, null, AuditOutcome.SUCCESS, null));
+        }
 
-        assertThat(audit.findPage("alice", null, 10)).extracting(AuditEvent::action)
+        List<AuditEvent> first = audit.findPage(null, null, 2);
+        assertThat(first).extracting(AuditEvent::action).containsExactly("action-3", "action-2");
+
+        List<AuditEvent> second = audit.findPage(null, first.getLast().id(), 1);
+        assertThat(second).extracting(AuditEvent::action).containsExactly("action-1");
+    }
+
+    @Test
+    void filtersByActor() {
+        String alice = uniqueActor("alice");
+        String bob = uniqueActor("bob");
+        audit.append(new NewAuditEvent(alice, null, "search_items", null, AuditOutcome.SUCCESS, null));
+        audit.append(new NewAuditEvent(bob, null, "reserve_stock", null, AuditOutcome.DENIED, null));
+        audit.append(new NewAuditEvent(alice, null, "get_stock_level", null, AuditOutcome.SUCCESS, null));
+
+        assertThat(audit.findPage(alice, null, 10)).extracting(AuditEvent::action)
                 .containsExactly("get_stock_level", "search_items");
-        assertThat(audit.findPage("bob", null, 10)).extracting(AuditEvent::outcome)
+        assertThat(audit.findPage(bob, null, 10)).extracting(AuditEvent::outcome)
                 .containsExactly(AuditOutcome.DENIED);
+    }
+
+    private static String uniqueActor(String name) {
+        return name + "-" + UUID.randomUUID();
     }
 }
