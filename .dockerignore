@@ -1,0 +1,19 @@
+# Send only what the image build needs. Everything else stays out of the build context.
+**/target/
+.git/
+.github/
+.idea/
+.vscode/
+*.iml
+.classpath
+.project
+.settings/
+.env
+*.env.local
+**/*.log
+docs/
+scripts/
+load-tests/
+conformance/
+infra/
+node_modules/
