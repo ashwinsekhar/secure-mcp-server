@@ -1,0 +1,5 @@
+# Profile "demo": load the invented demo items and stock (docs/adr/0003).
+# Local runs and the smoke test turn it on; no environment gets it by default.
+spring:
+  flyway:
+    locations: classpath:db/migration,classpath:db/demo

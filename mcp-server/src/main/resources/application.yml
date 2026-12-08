@@ -9,3 +9,18 @@ spring:
         # MODERN = MCP protocol 2026-07-28: stateless, no initialize handshake, no Mcp-Session-Id.
         protocol: MODERN
         type: SYNC
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # Health only. Every other actuator endpoint stays off the network.
+        include: health
+  endpoint:
+    health:
+      # UP or DOWN, nothing about the database or versions behind it.
+      show-details: never
+      show-components: never
+      # /actuator/health/liveness and /readiness, for orchestrators that distinguish them.
+      probes:
+        enabled: true

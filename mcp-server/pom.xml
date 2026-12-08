@@ -26,6 +26,14 @@
             <artifactId>inventory-core</artifactId>
         </dependency>
 
+        <!-- /actuator/health for the container and load balancer health checks: it reports DOWN
+             when the database is unreachable, which a TCP or /mcp probe would not. Only the
+             health endpoint is exposed, without details. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>

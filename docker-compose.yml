@@ -1,0 +1,52 @@
+# Local stack: Postgres and mcp-server, with the demo data loaded.
+#   cp .env.example .env && docker compose up --build
+# No Redis yet: nothing uses it until caching arrives.
+
+name: secure-mcp-server
+
+services:
+  postgres:
+    # Same image as the Testcontainers tests.
+    image: postgres:17-alpine@sha256:97697239e419c6963e969536e02dcd74dc85381ec69e4725bfefeb37e3927227
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?copy .env.example to .env}
+      POSTGRES_USER: ${POSTGRES_USER:?copy .env.example to .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    # No published port: only mcp-server talks to the database. For a shell:
+    #   docker compose exec postgres psql -U "$POSTGRES_USER" "$POSTGRES_DB"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  mcp-server:
+    build: .
+    image: secure-mcp-server:local
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: demo
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      # Loopback only: the server has no authentication yet, so it must not be reachable
+      # from the network. The MCP spec also asks local servers to bind to localhost.
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      # busybox wget is in the Alpine JRE image; no curl needed. Fails on any non-2xx.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 60s
+    mem_limit: 768m
+    restart: unless-stopped
+
+volumes:
+  postgres-data:

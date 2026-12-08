@@ -2,26 +2,56 @@ package dev.securemcp.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.mcp.server.webmvc.transport.WebMvcModernServerTransport;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
 
 /**
- * Guards the protocol decision in docs/adr/0001: the app must start on the
- * 2026-07-28 (stateless) transport, not the legacy session-based one.
+ * Guards decisions about how the app runs: the 2026-07-28 (stateless) transport from
+ * docs/adr/0001, and the actuator exposure from docs/adr/0006.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(PostgresTestConfiguration.class)
 class McpServerApplicationTest {
 
+    private final HttpClient http = HttpClient.newHttpClient();
+
     @Autowired
     ApplicationContext context;
+
+    @LocalServerPort
+    int port;
 
     @Test
     void startsOnModernStatelessTransport() {
         assertThat(context.getBeansOfType(WebMvcModernServerTransport.class)).hasSize(1);
+    }
+
+    @Test
+    void healthIsUpAndRevealsNoDetails() throws Exception {
+        HttpResponse<String> response = get("/actuator/health");
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).contains("\"status\":\"UP\"").doesNotContain("db").doesNotContain("components");
+    }
+
+    @Test
+    void otherActuatorEndpointsAreNotExposed() throws Exception {
+        // /actuator/env would leak configuration, including the datasource settings.
+        assertThat(get("/actuator/env").statusCode()).isEqualTo(404);
+    }
+
+    private HttpResponse<String> get(String path) throws Exception {
+        return http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
     }
 }
