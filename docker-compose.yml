@@ -1,4 +1,4 @@
-# Local stack: Postgres and mcp-server, with the demo data loaded.
+# Local stack: Postgres, mcp-server with the demo data loaded, and a dev-only token issuer.
 #   cp .env.example .env && docker compose up --build
 # No Redis yet: nothing uses it until caching arrives.
 
@@ -21,6 +21,38 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    restart: unless-stopped
+
+  # DEVELOPMENT ONLY: a stand-in authorization server that signs a token for anyone who asks
+  # (dev/token-issuer/DevTokenIssuer.java, docs/adr/0007). It lets mcp-server run locally
+  # with full token validation and no "disable auth" switch. Part B replaces it with the
+  # real authorization server. It refuses to start without the consent variable below.
+  dev-issuer:
+    # The JDK image already used to build mcp-server: runs the single source file directly.
+    image: eclipse-temurin:21-jdk-noble@sha256:43151467884a80872f6b3683c08969a8d07188ce3d0c357da52bb7e931c350c1
+    command: ["java", "-XX:-UsePerfData", "/opt/dev-issuer/DevTokenIssuer.java"]
+    volumes:
+      - ./dev/token-issuer:/opt/dev-issuer:ro
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp
+    environment:
+      DEV_ISSUER_I_UNDERSTAND_THIS_IS_INSECURE: "true"
+      # Fixed here, never taken from the request: a token is the same whichever name
+      # (dev-issuer:9000 inside the network, 127.0.0.1:9000 from the host) it was fetched by.
+      DEV_ISSUER_ISSUER: http://dev-issuer:9000
+      DEV_ISSUER_AUDIENCE: http://localhost:8080/mcp
+    ports:
+      # Loopback only: whoever reaches this port can mint any token.
+      - "127.0.0.1:9000:9000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9000/health"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+      start_period: 20s
+    mem_limit: 256m
     restart: unless-stopped
 
   mcp-server:

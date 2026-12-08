@@ -17,3 +17,5 @@ load-tests/
 conformance/
 infra/
 node_modules/
+# The dev token issuer must never reach the mcp-server image (docs/adr/0007; CI checks it).
+dev/
