@@ -25,12 +25,13 @@ class ToolDefinitionsTest {
                     mock(WarehouseRepository.class), mock(StockLevelRepository.class)),
             new ReserveStockTool(new AnonymousCallerResolver(), mock(ReservationService.class),
                     mock(ItemRepository.class), mock(WarehouseRepository.class), mock(StockLevelRepository.class),
-                    mock(AuditEventRepository.class)));
+                    mock(AuditEventRepository.class)),
+            new ListAuditEventsTool(new AnonymousCallerResolver(), mock(AuditEventRepository.class)));
 
     @Test
     void namesMatchTheProjectGuide() {
         assertThat(tools).extracting(InventoryTool::name)
-                .containsExactly("search_items", "get_stock_level", "reserve_stock");
+                .containsExactly("search_items", "get_stock_level", "reserve_stock", "list_audit_events");
     }
 
     @Test

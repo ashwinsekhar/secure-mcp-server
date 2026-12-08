@@ -50,7 +50,7 @@ class McpToolsIntegrationTest {
 
         List<Map<String, Object>> tools = list(result.get("tools"));
         assertThat(tools).extracting(tool -> tool.get("name"))
-                .containsExactlyInAnyOrder("search_items", "get_stock_level", "reserve_stock");
+                .containsExactlyInAnyOrder("search_items", "get_stock_level", "reserve_stock", "list_audit_events");
         assertThat(tools).allSatisfy(tool -> assertThat(tool).containsKeys("inputSchema", "outputSchema", "description"));
     }
 
@@ -124,6 +124,32 @@ class McpToolsIntegrationTest {
 
         assertThat(result).containsEntry("isError", true);
         assertThat((String) list(result.get("content")).getFirst().get("text")).startsWith("Not enough stock");
+    }
+
+    // --- list_audit_events -------------------------------------------------------------------
+
+    @Test
+    void reserveCallsAppearInTheAuditLogWithACursorForOlderPages() throws Exception {
+        String key = UUID.randomUUID().toString();
+        callTool("reserve_stock", Map.of("sku", "PPR-5001", "warehouse", "SOUTH", "quantity", 1, "idempotency_key", key));
+        callTool("reserve_stock", Map.of("sku", "PPR-5001", "warehouse", "SOUTH", "quantity", 1, "idempotency_key", key));
+
+        Map<String, Object> page = map(callTool("list_audit_events", Map.of("actor", "anonymous", "limit", 2))
+                .get("structuredContent"));
+
+        List<Map<String, Object>> events = list(page.get("events"));
+        assertThat(events).extracting(event -> map(event.get("details")).get("replayed")).containsExactly(true, false);
+        assertThat(events).allSatisfy(event -> {
+            assertThat(event).containsEntry("action", "reserve_stock").containsEntry("target", "PPR-5001@SOUTH")
+                    .containsEntry("outcome", "SUCCESS").containsEntry("client_id", null);
+            assertThat(map(event.get("details"))).containsEntry("idempotency_key", key);
+        });
+        assertThat(page.get("next_before_id")).isInstanceOf(Number.class);
+
+        Map<String, Object> older = map(callTool("list_audit_events", Map.of("actor", "anonymous", "limit", 2,
+                "before_id", page.get("next_before_id"))).get("structuredContent"));
+        assertThat(list(older.get("events"))).noneSatisfy(event ->
+                assertThat(map(event.get("details")).get("idempotency_key")).isEqualTo(key));
     }
 
     // --- protocol: what 2026-07-28 requires of every request --------------------------------
