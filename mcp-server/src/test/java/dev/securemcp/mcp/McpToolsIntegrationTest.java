@@ -7,6 +7,8 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,13 +27,17 @@ import org.springframework.context.annotation.Import;
  * Starts the application with a real Postgres and calls every tool over HTTP exactly as a
  * 2026-07-28 client would: one stateless POST per call, no initialize handshake, no session,
  * the method and tool name repeated in headers, and the protocol version in both a header
- * and the request's _meta.
+ * and the request's _meta, with a Bearer token that has every scope.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@Import(PostgresTestConfiguration.class)
+@Import({PostgresTestConfiguration.class, AuthTestConfiguration.class})
 class McpToolsIntegrationTest {
 
     private static final String PROTOCOL_VERSION = "2026-07-28";
+
+    /** Every scope, so these tests exercise the tools; McpAuthorizationTest covers the scope checks. */
+    private static final String TOKEN = TestAuthorizationServer
+            .token("tools-it", "inventory:write audit:read").expiresAt(Instant.now().plus(Duration.ofHours(1))).sign();
     private static final McpJsonMapper JSON = McpJsonDefaults.getMapper();
     private static final TypeRef<Map<String, Object>> OBJECT = new TypeRef<>() {
     };
@@ -221,6 +227,7 @@ class McpToolsIntegrationTest {
         headers.put("Accept", "application/json, text/event-stream");
         headers.put("MCP-Protocol-Version", PROTOCOL_VERSION);
         headers.put("Mcp-Method", method);
+        headers.put("Authorization", "Bearer " + TOKEN);
         return headers;
     }
 

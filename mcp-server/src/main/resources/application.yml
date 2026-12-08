@@ -26,6 +26,14 @@ management:
         enabled: true
 
 securemcp:
+  # OAuth 2.1 resource server (docs/adr/0007). No defaults on purpose: startup fails until
+  # all three are set, e.g. with SECUREMCP_AUTH_RESOURCE, SECUREMCP_AUTH_ISSUER and
+  # SECUREMCP_AUTH_JWKS_URI. resource is this server's canonical URI (tokens must name it in
+  # "aud"), issuer must equal the tokens' "iss" exactly, jwks-uri serves the signing keys.
+  # auth:
+  #   resource: https://mcp.example.com/mcp
+  #   issuer: https://auth.example.com
+  #   jwks-uri: https://auth.example.com/oauth2/jwks
   mcp:
     # Browser origins allowed to call /mcp (docs/adr/0006). Requests without an Origin header
     # are not affected. Default: localhost and 127.0.0.1 on any port, over http.

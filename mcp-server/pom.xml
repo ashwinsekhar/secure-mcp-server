@@ -34,6 +34,14 @@
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
 
+        <!-- OAuth 2.1 resource server: Bearer token extraction, JWT validation against the
+             authorization server's JWKS (Nimbus), and the filter chain that enforces it on /mcp.
+             See docs/adr/0007. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
+        </dependency>
+
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>

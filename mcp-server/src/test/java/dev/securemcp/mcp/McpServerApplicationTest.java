@@ -20,7 +20,7 @@ import org.springframework.context.annotation.Import;
  * docs/adr/0001, and the actuator exposure from docs/adr/0006.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@Import(PostgresTestConfiguration.class)
+@Import({PostgresTestConfiguration.class, AuthTestConfiguration.class})
 class McpServerApplicationTest {
 
     private final HttpClient http = HttpClient.newHttpClient();
@@ -46,8 +46,14 @@ class McpServerApplicationTest {
 
     @Test
     void otherActuatorEndpointsAreNotExposed() throws Exception {
-        // /actuator/env would leak configuration, including the datasource settings.
-        assertThat(get("/actuator/env").statusCode()).isEqualTo(404);
+        // /actuator/env would leak configuration, including the datasource settings. It is not
+        // exposed (docs/adr/0006), and everything except /mcp, health and the protected resource
+        // metadata is denied before routing (docs/adr/0007): 401 without a token, 403 with one.
+        assertThat(get("/actuator/env").statusCode()).isEqualTo(401);
+        String token = TestAuthorizationServer.token("app-test", "inventory:write audit:read").sign();
+        assertThat(http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/actuator/env"))
+                .header("Authorization", "Bearer " + token).GET().build(), HttpResponse.BodyHandlers.ofString())
+                .statusCode()).isEqualTo(403);
     }
 
     private HttpResponse<String> get(String path) throws Exception {

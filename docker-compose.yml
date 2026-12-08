@@ -61,14 +61,21 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      # mcp-server fetches the signing keys from it on the first request.
+      dev-issuer:
+        condition: service_healthy
     environment:
       SPRING_PROFILES_ACTIVE: demo
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      # Token validation, configured exactly as for a real authorization server.
+      SECUREMCP_AUTH_RESOURCE: http://localhost:8080/mcp
+      SECUREMCP_AUTH_ISSUER: http://dev-issuer:9000
+      SECUREMCP_AUTH_JWKS_URI: http://dev-issuer:9000/jwks.json
     ports:
-      # Loopback only: the server has no authentication yet, so it must not be reachable
-      # from the network. The MCP spec also asks local servers to bind to localhost.
+      # Loopback only: its tokens come from the dev issuer, which signs for anyone. The MCP
+      # spec also asks local servers to bind to localhost.
       - "127.0.0.1:8080:8080"
     healthcheck:
       # busybox wget is in the Alpine JRE image; no curl needed. Fails on any non-2xx.
