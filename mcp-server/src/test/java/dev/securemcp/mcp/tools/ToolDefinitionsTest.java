@@ -5,7 +5,9 @@ import static org.mockito.Mockito.mock;
 
 import java.util.List;
 
+import dev.securemcp.inventory.AuditEventRepository;
 import dev.securemcp.inventory.ItemRepository;
+import dev.securemcp.inventory.ReservationService;
 import dev.securemcp.inventory.StockLevelRepository;
 import dev.securemcp.inventory.WarehouseRepository;
 import dev.securemcp.mcp.caller.AnonymousCallerResolver;
@@ -20,12 +22,15 @@ class ToolDefinitionsTest {
     private final List<InventoryTool> tools = List.of(
             new SearchItemsTool(new AnonymousCallerResolver(), mock(ItemRepository.class)),
             new GetStockLevelTool(new AnonymousCallerResolver(), mock(ItemRepository.class),
-                    mock(WarehouseRepository.class), mock(StockLevelRepository.class)));
+                    mock(WarehouseRepository.class), mock(StockLevelRepository.class)),
+            new ReserveStockTool(new AnonymousCallerResolver(), mock(ReservationService.class),
+                    mock(ItemRepository.class), mock(WarehouseRepository.class), mock(StockLevelRepository.class),
+                    mock(AuditEventRepository.class)));
 
     @Test
     void namesMatchTheProjectGuide() {
         assertThat(tools).extracting(InventoryTool::name)
-                .containsExactly("search_items", "get_stock_level");
+                .containsExactly("search_items", "get_stock_level", "reserve_stock");
     }
 
     @Test

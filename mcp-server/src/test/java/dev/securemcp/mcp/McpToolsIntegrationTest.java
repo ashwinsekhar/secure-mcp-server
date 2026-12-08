@@ -10,6 +10,7 @@ import java.net.http.HttpResponse;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import io.modelcontextprotocol.json.McpJsonDefaults;
@@ -49,7 +50,7 @@ class McpToolsIntegrationTest {
 
         List<Map<String, Object>> tools = list(result.get("tools"));
         assertThat(tools).extracting(tool -> tool.get("name"))
-                .containsExactlyInAnyOrder("search_items", "get_stock_level");
+                .containsExactlyInAnyOrder("search_items", "get_stock_level", "reserve_stock");
         assertThat(tools).allSatisfy(tool -> assertThat(tool).containsKeys("inputSchema", "outputSchema", "description"));
     }
 
@@ -94,6 +95,37 @@ class McpToolsIntegrationTest {
         assertThat((String) list(result.get("content")).getFirst().get("text")).startsWith("Invalid arguments");
     }
 
+    // --- reserve_stock -----------------------------------------------------------------------
+
+    @Test
+    void reserveIsIdempotentPerKeyAndRefusesAKeyReusedForADifferentRequest() throws Exception {
+        String key = UUID.randomUUID().toString();
+        Map<String, Object> request = Map.of("sku", "OF-4005", "warehouse", "CENTRAL", "quantity", 2,
+                "idempotency_key", key);
+        int reservedBefore = reservedOf("OF-4005", "CENTRAL");
+
+        Map<String, Object> first = map(callTool("reserve_stock", request).get("structuredContent"));
+        Map<String, Object> retry = map(callTool("reserve_stock", request).get("structuredContent"));
+        Map<String, Object> reused = callTool("reserve_stock", Map.of("sku", "OF-4005", "warehouse", "CENTRAL",
+                "quantity", 3, "idempotency_key", key));
+
+        assertThat(first).containsEntry("status", "RESERVED").containsEntry("replayed", false);
+        assertThat(retry).containsEntry("replayed", true).containsEntry("reserved_at", first.get("reserved_at"));
+        assertThat(reused).containsEntry("isError", true);
+        assertThat((String) list(reused.get("content")).getFirst().get("text"))
+                .contains("already used for a different reservation request");
+        assertThat(reservedOf("OF-4005", "CENTRAL")).isEqualTo(reservedBefore + 2);
+    }
+
+    @Test
+    void insufficientStockIsAToolError() throws Exception {
+        Map<String, Object> result = callTool("reserve_stock", Map.of("sku", "OF-4012", "warehouse", "NORTH",
+                "quantity", 10_000, "idempotency_key", UUID.randomUUID().toString()));
+
+        assertThat(result).containsEntry("isError", true);
+        assertThat((String) list(result.get("content")).getFirst().get("text")).startsWith("Not enough stock");
+    }
+
     // --- protocol: what 2026-07-28 requires of every request --------------------------------
 
     @Test
@@ -118,6 +150,12 @@ class McpToolsIntegrationTest {
     }
 
     // --- helpers -----------------------------------------------------------------------------
+
+    private int reservedOf(String sku, String warehouse) throws Exception {
+        Map<String, Object> structured = map(callTool("get_stock_level", Map.of("sku", sku, "warehouse", warehouse))
+                .get("structuredContent"));
+        return ((Number) list(structured.get("levels")).getFirst().get("reserved")).intValue();
+    }
 
     private Map<String, Object> callTool(String name, Map<String, Object> arguments) throws Exception {
         return rpcResult("tools/call", name, Map.of("name", name, "arguments", arguments));

@@ -3,11 +3,13 @@ package dev.securemcp.inventory;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 @RepositoryTest
 class AuditEventRepositoryTest {
@@ -15,10 +17,16 @@ class AuditEventRepositoryTest {
     @Autowired
     AuditEventRepository audit;
 
+    @Autowired
+    JdbcClient jdbc;
+
     @Test
     void appendAssignsIdAndTimestampAndRoundTripsFields() {
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("quantity", 3);
+        details.put("replayed", false);
         AuditEvent stored = audit.append(new NewAuditEvent("user-1", "https://client.example/metadata.json",
-                "reserve_stock", "TL-2001@NORTH", AuditOutcome.SUCCESS, "{\"quantity\": 3}"));
+                "reserve_stock", "TL-2001@NORTH", AuditOutcome.SUCCESS, details));
 
         assertThat(stored.id()).isPositive();
         assertThat(stored.occurredAt()).isNotNull();
@@ -27,7 +35,7 @@ class AuditEventRepositoryTest {
         assertThat(stored.action()).isEqualTo("reserve_stock");
         assertThat(stored.target()).isEqualTo("TL-2001@NORTH");
         assertThat(stored.outcome()).isEqualTo(AuditOutcome.SUCCESS);
-        assertThat(stored.detailsJson()).isEqualTo("{\"quantity\": 3}");
+        assertThat(stored.detailsJson()).isEqualTo("{\"quantity\": 3, \"replayed\": false}");
     }
 
     @Test
@@ -38,10 +46,33 @@ class AuditEventRepositoryTest {
     }
 
     @Test
-    void detailsMustBeAJsonObject() {
-        assertThatThrownBy(() -> audit.append(new NewAuditEvent("user-1", null, "search_items", null,
-                AuditOutcome.SUCCESS, "[1, 2]")))
-                .isInstanceOf(DataIntegrityViolationException.class);
+    void detailValuesAreEncodedNotInjected() {
+        // If the JSON were built by string concatenation, this value would add an "admin" key.
+        String hostile = "x\", \"admin\": true, \"y\": \"";
+        AuditEvent stored = audit.append(new NewAuditEvent("user-1", null, "search_items", null,
+                AuditOutcome.SUCCESS, Map.of("note", hostile)));
+
+        assertThat(jdbc.sql("SELECT details->>'note' FROM audit_events WHERE id = :id")
+                .param("id", stored.id()).query(String.class).single()).isEqualTo(hostile);
+        assertThat(jdbc.sql("SELECT details -> 'admin' IS NOT NULL FROM audit_events WHERE id = :id")
+                .param("id", stored.id()).query(Boolean.class).single()).isFalse();
+    }
+
+    @Test
+    void nullDetailValuesAreLeftOut() {
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("reason", "INVALID_ARGUMENT");
+        details.put("idempotency_key", null);
+        AuditEvent stored = audit.append(new NewAuditEvent("user-1", null, "reserve_stock", null,
+                AuditOutcome.FAILED, details));
+        assertThat(stored.detailsJson()).isEqualTo("{\"reason\": \"INVALID_ARGUMENT\"}");
+    }
+
+    @Test
+    void unsupportedDetailTypesAreRejected() {
+        assertThatThrownBy(() -> new NewAuditEvent("user-1", null, "x", null, AuditOutcome.SUCCESS,
+                Map.of("nested", List.of(1, 2))))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

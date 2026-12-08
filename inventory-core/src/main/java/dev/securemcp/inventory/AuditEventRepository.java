@@ -31,16 +31,28 @@ public class AuditEventRepository {
     }
 
     public AuditEvent append(NewAuditEvent event) {
-        return jdbc.sql("""
-                        INSERT INTO audit_events (actor, client_id, action, target, outcome, details)
-                        VALUES (:actor, :clientId, :action, :target, :outcome, CAST(:details AS jsonb))
-                        RETURNING\s""" + COLUMNS)
-                .param("actor", event.actor())
-                .param("clientId", event.clientId())
-                .param("action", event.action())
-                .param("target", event.target())
-                .param("outcome", event.outcome().name())
-                .param("details", event.detailsJson())
+        // jsonb_build_object(:k0, :v0, :k1, :v1, ...): keys and values travel as bind
+        // parameters and Postgres does the JSON encoding, so a quote or backslash in a value
+        // cannot change the document's structure.
+        Map<String, Object> params = new HashMap<>();
+        List<String> pairs = new ArrayList<>();
+        int i = 0;
+        for (Map.Entry<String, Object> detail : event.details().entrySet()) {
+            pairs.add(":k" + i + ", :v" + i);
+            params.put("k" + i, detail.getKey());
+            params.put("v" + i, detail.getValue());
+            i++;
+        }
+        params.put("actor", event.actor());
+        params.put("clientId", event.clientId());
+        params.put("action", event.action());
+        params.put("target", event.target());
+        params.put("outcome", event.outcome().name());
+        return jdbc.sql("INSERT INTO audit_events (actor, client_id, action, target, outcome, details)"
+                        + " VALUES (:actor, :clientId, :action, :target, :outcome, jsonb_build_object("
+                        + String.join(", ", pairs) + "))"
+                        + " RETURNING " + COLUMNS)
+                .params(params)
                 .query(MAPPER)
                 .single();
     }

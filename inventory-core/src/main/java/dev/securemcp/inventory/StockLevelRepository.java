@@ -46,6 +46,29 @@ public class StockLevelRepository {
     }
 
     /**
+     * Locks the stock row of one item in one warehouse until the current transaction ends,
+     * and returns its available quantity. Only meaningful inside a transaction: other
+     * transactions that lock or update the same row wait until this one commits.
+     *
+     * @return available units, or empty if the item is not stocked in that warehouse
+     *         (or either code is unknown)
+     */
+    public Optional<Integer> lockAvailable(String sku, String warehouseCode) {
+        return jdbc.sql("""
+                        SELECT s.available
+                        FROM stock_levels s
+                        JOIN items i ON i.id = s.item_id
+                        JOIN warehouses w ON w.id = s.warehouse_id
+                        WHERE i.sku = :sku AND w.code = :code
+                        FOR UPDATE OF s
+                        """)
+                .param("sku", sku)
+                .param("code", warehouseCode)
+                .query(Integer.class)
+                .optional();
+    }
+
+    /**
      * Atomically reserves {@code quantity} units if that many are available.
      *
      * <p>A single conditional UPDATE: Postgres takes a row lock, re-checks the WHERE clause

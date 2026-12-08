@@ -117,6 +117,14 @@ class SchemaMigrationTest {
     }
 
     @Test
+    void auditDetailsMustBeAJsonObject() {
+        assertThatThrownBy(() -> jdbc.sql("""
+                INSERT INTO audit_events (actor, action, outcome, details) VALUES ('u', 'a', 'FAILED', '[1, 2]')
+                """).update())
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
     void auditEventsRejectUpdate() {
         appendOneAuditEvent();
         assertThatThrownBy(() -> jdbc.sql("UPDATE audit_events SET outcome = 'SUCCESS'").update())

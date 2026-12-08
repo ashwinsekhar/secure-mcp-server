@@ -8,6 +8,7 @@ import org.springframework.context.annotation.Import;
  * by component scanning, so the list of beans is visible in one place.
  */
 @Configuration(proxyBeanMethods = false)
-@Import({WarehouseRepository.class, ItemRepository.class, StockLevelRepository.class, AuditEventRepository.class})
+@Import({WarehouseRepository.class, ItemRepository.class, StockLevelRepository.class, AuditEventRepository.class,
+        ReservationRepository.class, ReservationService.class})
 public class InventoryCoreConfiguration {
 }
