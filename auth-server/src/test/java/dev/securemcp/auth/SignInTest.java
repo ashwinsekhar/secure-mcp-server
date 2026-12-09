@@ -9,22 +9,17 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
 
 /** Sign-in end to end: real HTTP, real Postgres, the demo users from "environment" passwords. */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "DEMO_CLERK_PASSWORD=clerk-password-for-tests",
-        "DEMO_AUDITOR_PASSWORD=auditor-password-for-tests",
+@AuthServerTest
+@TestPropertySource(properties = {
         // High enough that the per-address limit never trips here (see SignInAddressThrottleTest).
         "securemcp.login.max-failures-per-address=1000",
         "securemcp.login.failures-before-username-slowdown=3",
         "securemcp.login.username-interval=10s"})
-@ActiveProfiles("demo")
-@Import({PostgresTestConfiguration.class, TestClock.Config.class})
 class SignInTest {
 
     @LocalServerPort
@@ -150,6 +145,6 @@ class SignInTest {
 
     @Test
     void healthIsPublic() throws Exception {
-        assertThat(new Browser(port).get("/actuator/health").statusCode()).isEqualTo(200);
+        assertThat(new Browser(port).get("/actuator/health", "application/json").statusCode()).isEqualTo(200);
     }
 }

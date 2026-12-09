@@ -32,8 +32,17 @@ public final class Browser {
                 .build();
     }
 
+    /** A GET with a given Accept header, e.g. for JSON endpoints. */
+    public HttpResponse<String> get(String pathOrUrl, String accept) throws Exception {
+        return http.send(HttpRequest.newBuilder(uri(pathOrUrl)).header("Accept", accept).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
     public HttpResponse<String> get(String pathOrUrl) throws Exception {
-        return http.send(HttpRequest.newBuilder(uri(pathOrUrl)).GET().build(), HttpResponse.BodyHandlers.ofString());
+        // Sent like a browser navigation: the authorization endpoint sends HTML clients to sign-in.
+        HttpRequest request = HttpRequest.newBuilder(uri(pathOrUrl)).header("Accept", "text/html,application/xhtml+xml")
+                .GET().build();
+        return http.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
     public HttpResponse<String> post(String path, Map<String, String> form) throws Exception {

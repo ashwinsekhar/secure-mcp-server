@@ -24,6 +24,14 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-security</artifactId>
         </dependency>
+        <!-- Spring Authorization Server (part of Spring Security 7): authorization and token
+             endpoints, PKCE, JWT access tokens, JWKS, RFC 8414 metadata and the JDBC stores for
+             clients, authorizations and consents. Extended where the MCP spec needs more
+             (docs/adr/0008). -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security-oauth2-authorization-server</artifactId>
+        </dependency>
         <!-- Server-rendered login and consent pages. Templates escape every value by default,
              which matters on pages that show client-supplied names and URLs. -->
         <dependency>

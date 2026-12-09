@@ -5,22 +5,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.net.http.HttpResponse;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Import;
-import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
 
 /**
  * The per-address limit, in its own application context: every test request comes from
  * 127.0.0.1, so tripping it would affect any other test sharing the context.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "DEMO_CLERK_PASSWORD=clerk-password-for-tests",
-        "DEMO_AUDITOR_PASSWORD=auditor-password-for-tests",
+@AuthServerTest
+@TestPropertySource(properties = {
         "securemcp.login.max-failures-per-address=4",
         "securemcp.login.failures-before-username-slowdown=100"})
-@ActiveProfiles("demo")
-@Import({PostgresTestConfiguration.class, TestClock.Config.class})
 class SignInAddressThrottleTest {
 
     @LocalServerPort
