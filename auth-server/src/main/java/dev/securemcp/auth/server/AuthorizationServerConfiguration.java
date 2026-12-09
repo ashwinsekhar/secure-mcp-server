@@ -111,8 +111,11 @@ public class AuthorizationServerConfiguration {
                             .openRegistrationAllowed(true)
                             .authenticationProviders(providers -> providers.forEach(provider -> {
                                 if (provider instanceof OAuth2ClientRegistrationAuthenticationProvider registering) {
+                                    // Spring's strict redirect URI and jwks_uri checks; its scope check
+                                    // refuses any scope, which MCP clients send, so ours replaces it.
                                     registering.setAuthenticationValidator(
-                                            new OAuth2ClientRegistrationAuthenticationValidator()
+                                            OAuth2ClientRegistrationAuthenticationValidator.DEFAULT_REDIRECT_URI_VALIDATOR
+                                                    .andThen(OAuth2ClientRegistrationAuthenticationValidator.DEFAULT_JWK_SET_URI_VALIDATOR)
                                                     .andThen(dynamicRegistration.validator()));
                                     registering.setRegisteredClientConverter(dynamicRegistration.converter());
                                 }

@@ -119,6 +119,28 @@ class DynamicRegistrationTest {
     }
 
     @Test
+    void aRequestedScopeThisServerKnowsIsAccepted() throws Exception {
+        // Exactly what MCP Inspector 2.18.0 sends: the scope from the protected resource metadata.
+        HttpResponse<String> response = register("""
+                {"redirect_uris": ["http://127.0.0.1:6276/oauth/callback"], "token_endpoint_auth_method": "none",
+                 "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"],
+                 "client_name": "MCP Inspector", "client_uri": "https://github.com/modelcontextprotocol/inspector",
+                 "scope": "inventory:read", "application_type": "native"}""");
+
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(201);
+    }
+
+    @Test
+    void aScopeThisServerDoesNotKnowIsRefused() throws Exception {
+        HttpResponse<String> response = register("""
+                {"redirect_uris": ["%s"], "token_endpoint_auth_method": "none",
+                 "scope": "inventory:read admin"}""".formatted(AuthServerTest.REDIRECT_URI));
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(response.body()).contains("invalid_scope");
+    }
+
+    @Test
     void otherGrantTypesAreRefused() throws Exception {
         HttpResponse<String> response = register("""
                 {"redirect_uris": ["%s"], "token_endpoint_auth_method": "none",

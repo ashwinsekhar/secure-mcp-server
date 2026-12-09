@@ -10,6 +10,7 @@ import java.util.function.Consumer;
 
 import dev.securemcp.auth.server.AuthorizationServerProperties;
 import dev.securemcp.auth.server.PublicClients;
+import dev.securemcp.auth.server.Scopes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.convert.converter.Converter;
@@ -73,6 +74,12 @@ public final class DynamicRegistration {
             if (grantTypes != null && !grantTypes.isEmpty()
                     && (!grantTypes.contains("authorization_code") || !GRANT_TYPES.containsAll(grantTypes))) {
                 throw error("invalid_client_metadata", "grant_types must be authorization_code and refresh_token");
+            }
+            // A requested scope must be one this server knows. The client gets the standard set
+            // either way: what a user may grant is decided at consent, by role.
+            List<String> scopes = request.getScopes();
+            if (scopes != null && !Scopes.ALL.containsAll(scopes)) {
+                throw error("invalid_scope", "scope may only contain " + String.join(", ", Scopes.ALL));
             }
             List<String> responseTypes = request.getResponseTypes();
             if (responseTypes != null && !List.of("code").containsAll(responseTypes)) {
