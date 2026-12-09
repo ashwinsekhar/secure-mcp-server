@@ -80,6 +80,29 @@ them if they are sender-constrained or rotated, and every MCP client here is pub
 Two concurrent refreshes with the same token can both succeed. One of the two new tokens is
 then recorded as spent, so the family is revoked the next time it is used.
 
+### Consent, and who may grant what
+
+Every client must get the user's consent. The consent page names the client, shows its
+`client_id` (a display name is whatever the client chose), and lists each scope in plain
+words. Consent is remembered per client and user: a later request for the same scopes, or
+fewer, goes straight back to the client. A request for more scopes asks only for the new
+ones. The account page lists every client the user has allowed. Revoking one deletes the
+consent and every authorization for that client, so its refresh tokens stop working at
+once. Its access tokens run out within their 10 minutes.
+
+A user's role decides what they may grant. Anyone may grant `inventory:read` and
+`inventory:write`; only an auditor or an admin may grant `audit:read`. Scopes the user may
+not grant are dropped, not refused. The consent page shows them as dropped, and the stored
+consent never contains them. The rule is enforced at token time: before a code or refresh
+token is exchanged, the authorization is narrowed to what the role allows today, so a
+demoted user's next refresh loses the scope. If nothing is left, the answer is
+`invalid_scope`. A forged consent form gains nothing.
+
+Spring Authorization Server exempts its endpoints from CSRF protection. For the consent
+POST it relies on the single-use `state`, bound to the user's pending request. A small
+filter adds the usual CSRF token check to that POST as well, because consent hands out
+access.
+
 ## TODO before deployment behind the ALB
 
 - **Client address for the sign-in throttle.** `LoginThrottle` keys on

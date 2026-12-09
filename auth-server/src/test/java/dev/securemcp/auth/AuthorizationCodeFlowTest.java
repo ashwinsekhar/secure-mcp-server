@@ -1,5 +1,6 @@
 package dev.securemcp.auth;
 
+import static dev.securemcp.auth.OAuthClient.authorize;
 import static dev.securemcp.auth.OAuthClient.authorizeParameters;
 import static dev.securemcp.auth.OAuthClient.authorizePath;
 import static dev.securemcp.auth.OAuthClient.location;
@@ -53,11 +54,11 @@ class AuthorizationCodeFlowTest {
         Map<String, String> request = authorizeParameters(verifier);
 
         // Not signed in: sent to the sign-in page, then back to the authorization request.
-        URI toLogin = location(browser.get(authorizePath(request)));
+        URI toLogin = location(authorize(browser, authorizePath(request)));
         assertThat(toLogin.getPath()).isEqualTo("/login");
         URI back = location(browser.signIn("demo-clerk", AuthServerTest.CLERK_PASSWORD));
         assertThat(back.getPath()).isEqualTo("/oauth2/authorize");
-        Map<String, String> callback = query(callbackOf(browser.get(back.toString())));
+        Map<String, String> callback = query(callbackOf(authorize(browser, back.toString())));
 
         assertThat(callback).containsKeys("code").containsEntry("state", request.get("state"))
                 .containsEntry("iss", AuthServerTest.ISSUER);
@@ -75,7 +76,7 @@ class AuthorizationCodeFlowTest {
         String verifier = verifier();
         Map<String, String> request = authorizeParameters(verifier);
         request.put("resource", AuthServerTest.OTHER_RESOURCE);
-        String code = query(callbackOf(browser.get(authorizePath(request)))).get("code");
+        String code = query(callbackOf(authorize(browser, authorizePath(request)))).get("code");
 
         Map<String, String> tokenRequest = tokenParameters(code, verifier);
         tokenRequest.put("resource", AuthServerTest.OTHER_RESOURCE);
@@ -90,7 +91,7 @@ class AuthorizationCodeFlowTest {
         Map<String, String> request = authorizeParameters(verifier());
         request.put("redirect_uri", "http://127.0.0.1:53999/callback");
 
-        URI callback = callbackOf(signedIn().get(authorizePath(request)));
+        URI callback = callbackOf(authorize(signedIn(), authorizePath(request)));
 
         assertThat(callback.getPort()).isEqualTo(53999);
         assertThat(query(callback)).containsKey("code");
@@ -107,7 +108,7 @@ class AuthorizationCodeFlowTest {
             request.remove("code_challenge");
             request.remove("code_challenge_method");
 
-            assertErrorRedirect(signedIn().get(authorizePath(request)), "invalid_request", request.get("state"));
+            assertErrorRedirect(authorize(signedIn(), authorizePath(request)), "invalid_request", request.get("state"));
         }
 
         @Test
@@ -117,7 +118,7 @@ class AuthorizationCodeFlowTest {
             request.put("code_challenge", verifier);
             request.put("code_challenge_method", "plain");
 
-            assertErrorRedirect(signedIn().get(authorizePath(request)), "invalid_request", request.get("state"));
+            assertErrorRedirect(authorize(signedIn(), authorizePath(request)), "invalid_request", request.get("state"));
         }
 
         @Test
@@ -126,7 +127,7 @@ class AuthorizationCodeFlowTest {
             Map<String, String> request = authorizeParameters(verifier());
             request.remove("code_challenge_method");
 
-            assertErrorRedirect(signedIn().get(authorizePath(request)), "invalid_request", request.get("state"));
+            assertErrorRedirect(authorize(signedIn(), authorizePath(request)), "invalid_request", request.get("state"));
         }
 
         @Test
@@ -198,7 +199,7 @@ class AuthorizationCodeFlowTest {
             Map<String, String> request = authorizeParameters(verifier());
             request.put("redirect_uri", "https://attacker.example/callback");
 
-            HttpResponse<String> response = signedIn().get(authorizePath(request));
+            HttpResponse<String> response = authorize(signedIn(), authorizePath(request));
 
             assertThat(response.statusCode()).isEqualTo(400);
             assertThat(response.headers().firstValue("Location")).isEmpty();
@@ -209,7 +210,7 @@ class AuthorizationCodeFlowTest {
             Map<String, String> request = authorizeParameters(verifier());
             request.put("redirect_uri", AuthServerTest.REDIRECT_URI + "/../evil");
 
-            assertThat(signedIn().get(authorizePath(request)).statusCode()).isEqualTo(400);
+            assertThat(authorize(signedIn(), authorizePath(request)).statusCode()).isEqualTo(400);
         }
 
         @Test
@@ -217,7 +218,7 @@ class AuthorizationCodeFlowTest {
             Map<String, String> request = authorizeParameters(verifier());
             request.put("client_id", "no-such-client");
 
-            HttpResponse<String> response = signedIn().get(authorizePath(request));
+            HttpResponse<String> response = authorize(signedIn(), authorizePath(request));
 
             assertThat(response.statusCode()).isEqualTo(400);
             assertThat(response.headers().firstValue("Location")).isEmpty();
@@ -228,7 +229,7 @@ class AuthorizationCodeFlowTest {
             Map<String, String> request = authorizeParameters(verifier());
             request.put("response_type", "token");
 
-            HttpResponse<String> response = signedIn().get(authorizePath(request));
+            HttpResponse<String> response = authorize(signedIn(), authorizePath(request));
 
             assertThat(response.statusCode()).isEqualTo(400);
             assertThat(response.headers().firstValue("Location")).isEmpty();
@@ -255,7 +256,7 @@ class AuthorizationCodeFlowTest {
             Map<String, String> request = authorizeParameters(verifier());
             request.remove("resource");
 
-            assertErrorRedirect(signedIn().get(authorizePath(request)), "invalid_target", request.get("state"));
+            assertErrorRedirect(authorize(signedIn(), authorizePath(request)), "invalid_target", request.get("state"));
         }
 
         @Test
@@ -263,7 +264,7 @@ class AuthorizationCodeFlowTest {
             Map<String, String> request = authorizeParameters(verifier());
             request.put("resource", "https://not-ours.example/mcp");
 
-            assertErrorRedirect(signedIn().get(authorizePath(request)), "invalid_target", request.get("state"));
+            assertErrorRedirect(authorize(signedIn(), authorizePath(request)), "invalid_target", request.get("state"));
         }
 
         @Test
@@ -271,7 +272,7 @@ class AuthorizationCodeFlowTest {
             Map<String, String> request = authorizeParameters(verifier());
             request.put("resource", AuthServerTest.RESOURCE + "/");
 
-            assertErrorRedirect(signedIn().get(authorizePath(request)), "invalid_target", request.get("state"));
+            assertErrorRedirect(authorize(signedIn(), authorizePath(request)), "invalid_target", request.get("state"));
         }
 
         @Test
@@ -279,7 +280,7 @@ class AuthorizationCodeFlowTest {
             String path = authorizePath(authorizeParameters(verifier())) + "&resource="
                     + java.net.URLEncoder.encode(AuthServerTest.OTHER_RESOURCE, java.nio.charset.StandardCharsets.UTF_8);
 
-            assertThat(query(callbackOf(signedIn().get(path)))).containsEntry("error", "invalid_target")
+            assertThat(query(callbackOf(authorize(signedIn(), path)))).containsEntry("error", "invalid_target")
                     .containsEntry("iss", AuthServerTest.ISSUER);
         }
 
@@ -322,13 +323,13 @@ class AuthorizationCodeFlowTest {
             Map<String, String> request = authorizeParameters(verifier());
             request.put("scope", "inventory:read admin:everything");
 
-            assertErrorRedirect(signedIn().get(authorizePath(request)), "invalid_scope", request.get("state"));
+            assertErrorRedirect(authorize(signedIn(), authorizePath(request)), "invalid_scope", request.get("state"));
         }
 
         @Test
         void issIsTheConfiguredIssuerNotTheAddressTheRequestUsed() throws Exception {
             // The test server listens on a random port; iss is the configured issuer.
-            assertThat(query(callbackOf(signedIn().get(authorizePath(authorizeParameters(verifier()))))))
+            assertThat(query(callbackOf(authorize(signedIn(), authorizePath(authorizeParameters(verifier()))))))
                     .containsEntry("iss", AuthServerTest.ISSUER);
         }
     }
@@ -365,7 +366,7 @@ class AuthorizationCodeFlowTest {
     }
 
     private String code(Browser browser, String verifier) throws Exception {
-        return query(callbackOf(browser.get(authorizePath(authorizeParameters(verifier))))).get("code");
+        return query(callbackOf(authorize(browser, authorizePath(authorizeParameters(verifier))))).get("code");
     }
 
     /** The redirect to the client's redirect URI (never to this server). */

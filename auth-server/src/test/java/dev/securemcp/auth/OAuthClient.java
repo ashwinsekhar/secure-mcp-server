@@ -6,9 +6,13 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * What an MCP client does, step by step: a PKCE pair, the authorization URL, reading the
@@ -17,6 +21,7 @@ import java.util.Map;
 public final class OAuthClient {
 
     private static final SecureRandom RANDOM = new SecureRandom();
+    private static final Pattern CHECKBOX = Pattern.compile("type=\"checkbox\" name=\"scope\" value=\"([^\"]*)\"");
 
     private OAuthClient() {
     }
@@ -67,6 +72,54 @@ public final class OAuthClient {
         parameters.put("code_verifier", verifier);
         parameters.put("resource", AuthServerTest.RESOURCE);
         return parameters;
+    }
+
+    /**
+     * Sends the authorization request; if the consent page appears, allows everything it
+     * offers, as a user clicking "Allow" would. Returns the final answer: normally the
+     * redirect back to the client.
+     */
+    public static HttpResponse<String> authorize(Browser browser, String path) throws Exception {
+        HttpResponse<String> response = browser.get(path);
+        if (!isConsentRedirect(response)) {
+            return response;
+        }
+        String page = browser.get(location(response).toString()).body();
+        return submitConsent(browser, page, offeredScopes(page));
+    }
+
+    public static boolean isConsentRedirect(HttpResponse<?> response) {
+        return response.statusCode() == 302 && response.headers().firstValue("Location")
+                .map(location -> URI.create(location).getPath().equals("/oauth2/consent")).orElse(false);
+    }
+
+    /** The scopes the consent page offers to allow (its checkboxes). */
+    public static List<String> offeredScopes(String consentPage) {
+        List<String> scopes = new ArrayList<>();
+        Matcher matcher = CHECKBOX.matcher(consentPage);
+        while (matcher.find()) {
+            scopes.add(matcher.group(1));
+        }
+        return scopes;
+    }
+
+    /** Submits the consent page's form with the given scopes (none: deny). */
+    public static HttpResponse<String> submitConsent(Browser browser, String consentPage, List<String> scopes)
+            throws Exception {
+        List<Map.Entry<String, String>> form = new ArrayList<>();
+        form.add(Map.entry("client_id", hidden(consentPage, "client_id")));
+        form.add(Map.entry("state", hidden(consentPage, "state")));
+        scopes.forEach(scope -> form.add(Map.entry("scope", scope)));
+        form.add(Map.entry("_csrf", Browser.csrfFrom(consentPage)));
+        return browser.post("/oauth2/authorize", form);
+    }
+
+    private static String hidden(String page, String name) {
+        Matcher matcher = Pattern.compile("name=\"" + name + "\" value=\"([^\"]*)\"").matcher(page);
+        if (!matcher.find()) {
+            throw new AssertionError("No " + name + " field in: " + page);
+        }
+        return matcher.group(1);
     }
 
     /** The redirect a response points to, or fails if it is not a redirect. */

@@ -35,7 +35,8 @@ public final class PublicClients {
                 .clientSettings(ClientSettings.builder()
                         // PKCE (S256 only: Spring Authorization Server rejects "plain") for every client.
                         .requireProofKey(true)
-                        .requireAuthorizationConsent(false)
+                        // The user sees and approves what each client gets; remembered, revocable.
+                        .requireAuthorizationConsent(true)
                         .build())
                 .tokenSettings(TokenSettings.builder()
                         .accessTokenFormat(OAuth2TokenFormat.SELF_CONTAINED)

@@ -1,5 +1,6 @@
 package dev.securemcp.auth.keys;
 
+import static dev.securemcp.auth.OAuthClient.authorize;
 import static dev.securemcp.auth.OAuthClient.authorizeParameters;
 import static dev.securemcp.auth.OAuthClient.authorizePath;
 import static dev.securemcp.auth.OAuthClient.location;
@@ -284,7 +285,7 @@ class SigningKeyRotationTest {
         Browser browser = new Browser(port);
         browser.signIn("demo-clerk", AuthServerTest.CLERK_PASSWORD);
         String verifier = verifier();
-        String code = query(location(browser.get(authorizePath(authorizeParameters(verifier))))).get("code");
+        String code = query(location(authorize(browser, authorizePath(authorizeParameters(verifier))))).get("code");
         String body = browser.post("/oauth2/token", tokenParameters(code, verifier)).body();
         int start = body.indexOf("\"access_token\":\"") + 16;
         return body.substring(start, body.indexOf('"', start));

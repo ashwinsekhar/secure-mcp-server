@@ -2,6 +2,7 @@ package dev.securemcp.auth.server;
 
 import java.time.Clock;
 import java.util.List;
+import java.util.Set;
 
 import dev.securemcp.auth.users.UserRepository;
 import org.springframework.context.annotation.Bean;
@@ -19,6 +20,7 @@ import org.springframework.security.oauth2.server.authorization.OAuth2Authorizat
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationValidator;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationConsentAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2RefreshTokenAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.client.JdbcRegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
@@ -30,6 +32,7 @@ import org.springframework.security.oauth2.server.authorization.token.OAuth2Toke
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenGenerator;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
+import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.AnyRequestMatcher;
 
@@ -47,13 +50,17 @@ public class AuthorizationServerConfiguration {
     /** Spring Authorization Server's default path, which this server keeps. */
     static final String AUTHORIZATION_ENDPOINT = "/oauth2/authorize";
 
+    /** Served by the browser-facing chain (ConsentController). */
+    public static final String CONSENT_PAGE = "/oauth2/consent";
+
     /** The OAuth endpoints: their own chain, ahead of the browser pages. */
     @Bean
     @Order(1)
     SecurityFilterChain authorizationServerSecurity(HttpSecurity http, AuthorizationServerProperties settings,
             OAuth2AuthorizationService authorizations, RegisteredClientRepository clients, RefreshTokenPolicy refreshTokens,
-            OAuth2TokenGenerator<OAuth2Token> tokenGenerator) throws Exception {
+            OAuth2TokenGenerator<OAuth2Token> tokenGenerator, UserRepository users) throws Exception {
         ResourceIndicators resources = new ResourceIndicators(settings.resourceIds());
+        RoleScopes roleScopes = new RoleScopes(users, authorizations);
         IssuerOnRedirects issuerOnRedirects = new IssuerOnRedirects(settings.issuer().toString());
 
         http.oauth2AuthorizationServer(server -> {
@@ -67,6 +74,20 @@ public class AuthorizationServerConfiguration {
                             .authorizationCodeRequestAuthenticationValidator(
                                     new OAuth2AuthorizationCodeRequestAuthenticationValidator()
                                             .andThen(resources.authorizationRequestValidator()))
+                            .consentPage(CONSENT_PAGE)
+                            // The stored consent only ever holds scopes the user may grant.
+                            .authenticationProviders(providers -> providers.forEach(provider -> {
+                                if (provider instanceof OAuth2AuthorizationConsentAuthenticationProvider consent) {
+                                    consent.setAuthorizationConsentCustomizer(context -> {
+                                        Set<String> grantable = users
+                                                .findByUsername(context.getAuthorization().getPrincipalName())
+                                                .map(user -> Scopes.grantableBy(user.role())).orElse(Set.of());
+                                        context.getAuthorizationConsent().authorities(authorities -> authorities
+                                                .removeIf(authority -> !grantable.contains(
+                                                        authority.getAuthority().replaceFirst("^SCOPE_", ""))));
+                                    });
+                                }
+                            }))
                             .authorizationResponseHandler(issuerOnRedirects)
                             .errorResponseHandler(issuerOnRedirects))
                     // Public clients present only a client_id when refreshing (see PublicClientRefreshAuthentication).
@@ -77,10 +98,10 @@ public class AuthorizationServerConfiguration {
                                     new PublicClientRefreshAuthentication.Provider(clients))))
                     .tokenEndpoint(token -> token.authenticationProviders(providers -> providers.replaceAll(provider -> {
                         if (provider instanceof OAuth2AuthorizationCodeAuthenticationProvider) {
-                            return new ResourceBoundAuthorizationCodeProvider(provider, authorizations, resources);
+                            return new ResourceBoundAuthorizationCodeProvider(provider, authorizations, resources, roleScopes);
                         }
                         if (provider instanceof OAuth2RefreshTokenAuthenticationProvider) {
-                            return new RefreshTokenGrantProvider(provider, authorizations, resources, refreshTokens);
+                            return new RefreshTokenGrantProvider(provider, authorizations, resources, refreshTokens, roleScopes);
                         }
                         return provider;
                     })))
@@ -115,6 +136,8 @@ public class AuthorizationServerConfiguration {
                                     .claim("authorization_response_iss_parameter_supported", true)));
         });
         http
+                // Spring exempts its endpoints from CSRF; the consent POST still needs the token.
+                .addFilterAfter(new ConsentCsrfFilter(), CsrfFilter.class)
                 .authorizeHttpRequests(requests -> requests.anyRequest().authenticated())
                 .exceptionHandling(exceptions -> exceptions
                         // Not signed in at the authorization endpoint: the sign-in page, then back.
@@ -163,8 +186,7 @@ public class AuthorizationServerConfiguration {
     }
 
     /**
-     * JWT access tokens (signed with the current key, shaped by the customizer) and rotating
-     * refresh tokens, for public clients too. No opaque access tokens.
+     * JWT access tokens (signed with the current key, shaped by the customizer) and rotating refresh tokens, for public clients too. No opaque access tokens.
      */
     @Bean
     OAuth2TokenGenerator<OAuth2Token> tokenGenerator(JwtEncoder encoder, OAuth2TokenCustomizer<JwtEncodingContext> customizer,

@@ -11,7 +11,8 @@ import org.springframework.security.oauth2.server.authorization.authentication.O
  * The refresh token grant, with this server's rules in front of Spring Authorization
  * Server's: reuse detection (the lookup itself, through
  * {@link ReuseDetectingAuthorizationService}), then the RFC 8707 resource, which must be the
- * one bound at sign-in, then the idle and absolute limits ({@link RefreshTokenPolicy}).
+ * one bound at sign-in, then the idle and absolute limits ({@link RefreshTokenPolicy}), then
+ * the user's current role ({@link RoleScopes}).
  * Nothing is spent when one of these refuses.
  */
 final class RefreshTokenGrantProvider implements AuthenticationProvider {
@@ -20,13 +21,15 @@ final class RefreshTokenGrantProvider implements AuthenticationProvider {
     private final OAuth2AuthorizationService authorizations;
     private final ResourceIndicators resources;
     private final RefreshTokenPolicy policy;
+    private final RoleScopes roleScopes;
 
     RefreshTokenGrantProvider(AuthenticationProvider delegate, OAuth2AuthorizationService authorizations,
-            ResourceIndicators resources, RefreshTokenPolicy policy) {
+            ResourceIndicators resources, RefreshTokenPolicy policy, RoleScopes roleScopes) {
         this.delegate = delegate;
         this.authorizations = authorizations;
         this.resources = resources;
         this.policy = policy;
+        this.roleScopes = roleScopes;
     }
 
     @Override
@@ -37,6 +40,7 @@ final class RefreshTokenGrantProvider implements AuthenticationProvider {
         if (authorization != null) {
             resources.requireSameResource(request.getAdditionalParameters(), authorization);
             policy.requireWithinLimits(authorization);
+            roleScopes.narrow(authorization);
         }
         // Unknown, spent or revoked tokens: Spring's provider answers invalid_grant.
         return delegate.authenticate(authentication);

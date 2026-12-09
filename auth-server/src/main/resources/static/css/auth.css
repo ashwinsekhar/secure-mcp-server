@@ -62,3 +62,34 @@ button {
     border-left: 4px solid #2e7d32;
     background: color-mix(in srgb, #2e7d32 10%, transparent);
 }
+
+h2 {
+    margin: 1.5rem 0 0.5rem;
+    font-size: 1.1rem;
+}
+
+ul.scopes, ul.consents {
+    padding-left: 0;
+    list-style: none;
+}
+
+ul.scopes li, ul.consents li {
+    margin: 0.5rem 0;
+}
+
+ul.consents button {
+    margin-top: 0.25rem;
+}
+
+label.choice {
+    display: flex;
+    gap: 0.5rem;
+    align-items: baseline;
+    margin-top: 0;
+    font-weight: normal;
+}
+
+code {
+    font-size: 0.85em;
+    opacity: 0.8;
+}

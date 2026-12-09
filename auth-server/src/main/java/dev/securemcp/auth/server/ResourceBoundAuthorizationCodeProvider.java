@@ -11,7 +11,8 @@ import org.springframework.security.oauth2.server.authorization.authentication.O
 
 /**
  * The authorization code grant, with RFC 8707 on the token request: the request must name the
- * resource that was bound at /authorize, or it gets invalid_target (docs/adr/0008).
+ * resource that was bound at /authorize, or it gets invalid_target (docs/adr/0008). The
+ * authorized scopes are then narrowed to the user's role ({@link RoleScopes}).
  *
  * <p>The check only runs while the code is still active. A used or expired code goes straight
  * to Spring Authorization Server's provider, which refuses it and, for a code used twice,
@@ -25,12 +26,14 @@ final class ResourceBoundAuthorizationCodeProvider implements AuthenticationProv
     private final AuthenticationProvider delegate;
     private final OAuth2AuthorizationService authorizations;
     private final ResourceIndicators resources;
+    private final RoleScopes roleScopes;
 
     ResourceBoundAuthorizationCodeProvider(AuthenticationProvider delegate, OAuth2AuthorizationService authorizations,
-            ResourceIndicators resources) {
+            ResourceIndicators resources, RoleScopes roleScopes) {
         this.delegate = delegate;
         this.authorizations = authorizations;
         this.resources = resources;
+        this.roleScopes = roleScopes;
     }
 
     @Override
@@ -41,6 +44,7 @@ final class ResourceBoundAuthorizationCodeProvider implements AuthenticationProv
             OAuth2Authorization.Token<OAuth2AuthorizationCode> code = authorization.getToken(OAuth2AuthorizationCode.class);
             if (code != null && code.isActive()) {
                 resources.requireSameResource(request.getAdditionalParameters(), authorization);
+                roleScopes.narrow(authorization);
             }
         }
         return delegate.authenticate(authentication);

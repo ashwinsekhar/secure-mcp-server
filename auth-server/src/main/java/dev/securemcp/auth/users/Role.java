@@ -3,8 +3,8 @@ package dev.securemcp.auth.users;
 import java.util.Locale;
 
 /**
- * What a user may grant to a client. Only {@link #AUDITOR} and {@link #ADMIN} may grant
- * audit:read (docs/adr/0008); the scope rules themselves arrive with the consent page.
+ * A user's role decides which scopes they may grant a client: only {@link #AUDITOR} and
+ * {@link #ADMIN} may grant audit:read (dev.securemcp.auth.server.Scopes#grantableBy, docs/adr/0008).
  */
 public enum Role {
     USER, AUDITOR, ADMIN;

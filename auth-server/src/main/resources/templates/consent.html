@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Allow access? · secure-mcp-server</title>
+    <link rel="stylesheet" href="/css/auth.css">
+</head>
+<body>
+<main class="card">
+    <h1>Allow <span th:text="${clientName}">client</span>?</h1>
+    <!-- The client_id is shown too: a name is whatever the client chose to call itself. -->
+    <p class="muted">Client ID <code th:text="${clientId}">client-id</code></p>
+    <p>Signed in as <strong th:text="${username}">user</strong>.</p>
+
+    <form method="post" action="/oauth2/authorize">
+        <input type="hidden" name="client_id" th:value="${clientId}">
+        <input type="hidden" name="state" th:value="${state}">
+        <input type="hidden" th:name="${csrf.parameterName}" th:value="${csrf.token}">
+
+        <th:block th:unless="${#lists.isEmpty(toApprove)}">
+            <p>It asks to:</p>
+            <ul class="scopes">
+                <li th:each="item : ${toApprove}">
+                    <label class="choice">
+                        <input type="checkbox" name="scope" th:value="${item.scope}" checked>
+                        <span th:text="${item.description}">description</span>
+                        <code th:text="${item.scope}">scope</code>
+                    </label>
+                </li>
+            </ul>
+        </th:block>
+
+        <th:block th:unless="${#lists.isEmpty(approvedBefore)}">
+            <p>You allowed this before:</p>
+            <ul class="scopes">
+                <li th:each="item : ${approvedBefore}">
+                    <span th:text="${item.description}">description</span> <code th:text="${item.scope}">scope</code>
+                </li>
+            </ul>
+        </th:block>
+
+        <th:block th:unless="${#lists.isEmpty(notGrantable)}">
+            <p class="error">Your role cannot allow the following, so the client will not get it:</p>
+            <ul class="scopes">
+                <li th:each="item : ${notGrantable}">
+                    <span th:text="${item.description}">description</span> <code th:text="${item.scope}">scope</code>
+                </li>
+            </ul>
+        </th:block>
+
+        <button type="submit" th:unless="${#lists.isEmpty(toApprove) and #lists.isEmpty(approvedBefore)}">Allow</button>
+    </form>
+
+    <!-- Denying sends no scopes: the client gets error=access_denied. -->
+    <form method="post" action="/oauth2/authorize">
+        <input type="hidden" name="client_id" th:value="${clientId}">
+        <input type="hidden" name="state" th:value="${state}">
+        <input type="hidden" th:name="${csrf.parameterName}" th:value="${csrf.token}">
+        <button type="submit" class="secondary">Deny</button>
+    </form>
+    <p class="muted">You can take this back at any time on your <a href="/account">account page</a>.</p>
+</main>
+</body>
+</html>

@@ -1,5 +1,6 @@
 package dev.securemcp.auth;
 
+import static dev.securemcp.auth.OAuthClient.authorize;
 import static dev.securemcp.auth.OAuthClient.authorizeParameters;
 import static dev.securemcp.auth.OAuthClient.authorizePath;
 import static dev.securemcp.auth.OAuthClient.location;
@@ -212,7 +213,7 @@ class RefreshTokenTest {
         Browser browser = new Browser(port);
         browser.signIn(username, password);
         String verifier = verifier();
-        String code = query(location(browser.get(authorizePath(authorizeParameters(verifier))))).get("code");
+        String code = query(location(authorize(browser, authorizePath(authorizeParameters(verifier))))).get("code");
         return tokens(browser.post("/oauth2/token", tokenParameters(code, verifier)));
     }
 

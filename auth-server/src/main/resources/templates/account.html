@@ -11,6 +11,26 @@
     <h1>Your account</h1>
     <p>Signed in as <strong th:text="${username}">user</strong>
         <span th:if="${role}">(role <span th:text="${role}">user</span>)</span>.</p>
+
+    <p class="notice" th:if="${param.revoked}">Access revoked. That client has to ask again.</p>
+
+    <h2>Clients you have allowed</h2>
+    <p class="muted" th:if="${#lists.isEmpty(consents)}">None.</p>
+    <ul class="consents" th:unless="${#lists.isEmpty(consents)}">
+        <li th:each="consent : ${consents}">
+            <strong th:text="${consent.clientName}">client</strong>
+            <code th:text="${consent.clientId}">client-id</code>
+            <div class="muted">
+                <span th:each="scope, it : ${consent.scopes}"><code th:text="${scope}">scope</code><span th:unless="${it.last}">, </span></span>
+            </div>
+            <form method="post" action="/account/consents/revoke">
+                <input type="hidden" name="client" th:value="${consent.registeredClientId}">
+                <input type="hidden" th:name="${csrf.parameterName}" th:value="${csrf.token}">
+                <button type="submit" class="secondary">Revoke</button>
+            </form>
+        </li>
+    </ul>
+
     <form method="post" action="/logout">
         <input type="hidden" th:name="${csrf.parameterName}" th:value="${csrf.token}">
         <button type="submit" class="secondary">Sign out</button>
