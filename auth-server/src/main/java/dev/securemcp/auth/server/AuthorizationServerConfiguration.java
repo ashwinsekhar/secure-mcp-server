@@ -31,6 +31,7 @@ import org.springframework.security.oauth2.server.authorization.authentication.O
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientRegistrationAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientRegistrationAuthenticationValidator;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2RefreshTokenAuthenticationProvider;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2TokenRevocationAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.client.JdbcRegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
@@ -59,6 +60,7 @@ public class AuthorizationServerConfiguration {
     /** Spring Authorization Server's default path, which this server keeps. */
     static final String AUTHORIZATION_ENDPOINT = "/oauth2/authorize";
     static final String REGISTRATION_ENDPOINT = "/oauth2/register";
+    static final String REVOCATION_ENDPOINT = "/oauth2/revoke";
 
     /** Served by the browser-facing chain (ConsentController). */
     public static final String CONSENT_PAGE = "/oauth2/consent";
@@ -115,12 +117,12 @@ public class AuthorizationServerConfiguration {
                                     registering.setRegisteredClientConverter(dynamicRegistration.converter());
                                 }
                             })))
-                    // Public clients present only a client_id when refreshing (see PublicClientRefreshAuthentication).
+                    // Public clients present only a client_id when refreshing or revoking (see PublicClientTokenAuthentication).
                     .clientAuthentication(client -> client
                             .authenticationConverters(converters -> converters.add(0,
-                                    new PublicClientRefreshAuthentication.Converter()))
+                                    new PublicClientTokenAuthentication.Converter(REVOCATION_ENDPOINT)))
                             .authenticationProviders(providers -> providers.add(0,
-                                    new PublicClientRefreshAuthentication.Provider(clients))))
+                                    new PublicClientTokenAuthentication.Provider(clients))))
                     .tokenEndpoint(token -> token.authenticationProviders(providers -> providers.replaceAll(provider -> {
                         if (provider instanceof OAuth2AuthorizationCodeAuthenticationProvider) {
                             return new ResourceBoundAuthorizationCodeProvider(provider, authorizations, resources, roleScopes);
@@ -130,6 +132,10 @@ public class AuthorizationServerConfiguration {
                         }
                         return provider;
                     })))
+                    // RFC 7009: a client revokes only its own tokens; a refresh token ends its family.
+                    .tokenRevocationEndpoint(revocation -> revocation.authenticationProviders(providers -> providers
+                            .replaceAll(provider -> provider instanceof OAuth2TokenRevocationAuthenticationProvider
+                                    ? new FamilyRevocationProvider(provider, authorizations) : provider)))
                     .authorizationServerMetadataEndpoint(metadata -> metadata
                             .authorizationServerMetadataCustomizer(builder -> builder
                                     // Only what this server actually supports for its clients.
@@ -141,20 +147,22 @@ public class AuthorizationServerConfiguration {
                                         methods.clear();
                                         methods.add(ClientAuthenticationMethod.NONE.getValue());
                                     })
+                                    .tokenRevocationEndpointAuthenticationMethods(methods -> {
+                                        methods.clear();
+                                        methods.add(ClientAuthenticationMethod.NONE.getValue());
+                                    })
                                     .codeChallengeMethods(methods -> methods.retainAll(List.of("S256")))
                                     .scopes(scopes -> {
                                         scopes.clear();
                                         scopes.addAll(Scopes.ALL);
                                     })
                                     .claims(claims -> {
-                                        // Device flow, PAR, introspection and revocation need
-                                        // client types this server does not register.
+                                        // Device flow, PAR and introspection need client types
+                                        // this server does not register.
                                         claims.remove("device_authorization_endpoint");
                                         claims.remove("pushed_authorization_request_endpoint");
                                         claims.remove("introspection_endpoint");
                                         claims.remove("introspection_endpoint_auth_methods_supported");
-                                        claims.remove("revocation_endpoint");
-                                        claims.remove("revocation_endpoint_auth_methods_supported");
                                         claims.remove("tls_client_certificate_bound_access_tokens");
                                         claims.remove("dpop_signing_alg_values_supported");
                                     })

@@ -353,7 +353,10 @@ class AuthorizationCodeFlowTest {
                 .containsEntry("code_challenge_methods_supported", List.of("S256"))
                 .containsEntry("token_endpoint_auth_methods_supported", List.of("none"))
                 .containsEntry("scopes_supported", List.of("inventory:read", "inventory:write", "audit:read"))
-                .doesNotContainKeys("device_authorization_endpoint", "introspection_endpoint", "revocation_endpoint",
+                // RFC 7009, for public clients: they authenticate with their client_id alone.
+                .containsEntry("revocation_endpoint", AuthServerTest.ISSUER + "/oauth2/revoke")
+                .containsEntry("revocation_endpoint_auth_methods_supported", List.of("none"))
+                .doesNotContainKeys("device_authorization_endpoint", "introspection_endpoint",
                         "pushed_authorization_request_endpoint");
     }
 

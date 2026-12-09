@@ -172,6 +172,16 @@ custom scheme, so a code sent to one can land in the wrong app. MCP clients redi
 loopback or https. A request without `token_endpoint_auth_method` is also deliberately
 refused, with `invalid_client_metadata` and a description that says to send `"none"`.
 
+### Token revocation
+
+Public clients can revoke their tokens (RFC 7009) at `/oauth2/revoke`, which is listed in the
+metadata with the `none` auth method. They authenticate with their `client_id` alone,
+as they do for a refresh: the token is the proof. A client may revoke only tokens issued to
+it, and anyone else's gets `invalid_client`. An unknown token gets 200, as the RFC
+requires. Revoking a refresh token ends its whole family, so no token rotated from the same
+sign-in works afterwards. Revoking an access token marks it revoked here, but mcp-server
+checks access tokens locally, so it stays usable until it expires, at most 10 minutes later.
+To cut access sooner, revoke the refresh token.
 
 ## TODO before deployment behind the ALB
 

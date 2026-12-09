@@ -207,6 +207,49 @@ class RefreshTokenTest {
                 .param("t", tokens.refresh()).query(Long.class).single()).isZero();
     }
 
+    // --- revocation (RFC 7009) -------------------------------------------------------------------
+
+    @Test
+    void revokingARefreshTokenEndsItsFamily() throws Exception {
+        Tokens first = signIn("demo-clerk", AuthServerTest.CLERK_PASSWORD);
+        Tokens second = tokens(refresh(first.refresh()));
+        String family = familyOf(second.refresh());
+
+        HttpResponse<String> response = revoke(second.refresh(), AuthServerTest.CLIENT_ID);
+
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+        assertThat(json(refresh(second.refresh()))).containsEntry("error", "invalid_grant");
+        assertThat(jdbc.sql("SELECT count(*) FROM oauth2_authorization WHERE id = :id").param("id", family)
+                .query(Long.class).single()).isZero();
+    }
+
+    @Test
+    void aClientCannotRevokeAnotherClientsToken() throws Exception {
+        Tokens tokens = signIn("demo-clerk", AuthServerTest.CLERK_PASSWORD);
+
+        HttpResponse<String> response = revoke(tokens.refresh(), OTHER_CLIENT);
+
+        assertThat(response.statusCode()).isNotEqualTo(200);
+        assertThat(json(response)).containsEntry("error", "invalid_client");
+        // The owner's token still works.
+        assertThat(refresh(tokens.refresh()).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void revokingAnUnknownTokenSucceedsAsTheRfcRequires() throws Exception {
+        assertThat(revoke("no-such-token", AuthServerTest.CLIENT_ID).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void revocationNeedsAKnownClient() throws Exception {
+        Tokens tokens = signIn("demo-clerk", AuthServerTest.CLERK_PASSWORD);
+
+        assertThat(revoke(tokens.refresh(), "no-such-client").statusCode()).isEqualTo(401);
+        assertThat(new Browser(port).post("/oauth2/revoke", Map.of("token", tokens.refresh())).statusCode())
+                .isEqualTo(401);
+        assertThat(refresh(tokens.refresh()).statusCode()).isEqualTo(200);
+    }
+
     // --- helpers -------------------------------------------------------------------------------
 
     private Tokens signIn(String username, String password) throws Exception {
@@ -247,6 +290,15 @@ class RefreshTokenTest {
                 .param("t", refreshToken)
                 .update();
         assertThat(updated).isEqualTo(1);
+    }
+
+    private HttpResponse<String> revoke(String token, String clientId) throws Exception {
+        return new Browser(port).post("/oauth2/revoke", Map.of("token", token, "client_id", clientId));
+    }
+
+    private String familyOf(String refreshToken) {
+        return jdbc.sql("SELECT id FROM oauth2_authorization WHERE refresh_token_value = :t")
+                .param("t", refreshToken).query(String.class).single();
     }
 
     private HttpResponse<String> refresh(String refreshToken) throws Exception {
