@@ -1,5 +1,6 @@
 package dev.securemcp.auth.server;
 
+import java.time.Clock;
 import java.util.List;
 
 import dev.securemcp.auth.users.UserRepository;
@@ -10,17 +11,23 @@ import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
+import org.springframework.security.oauth2.core.OAuth2Token;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.server.authorization.JdbcOAuth2AuthorizationConsentService;
 import org.springframework.security.oauth2.server.authorization.JdbcOAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationConsentService;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationValidator;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2RefreshTokenAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.client.JdbcRegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
+import org.springframework.security.oauth2.server.authorization.token.DelegatingOAuth2TokenGenerator;
 import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
+import org.springframework.security.oauth2.server.authorization.token.JwtGenerator;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
+import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenGenerator;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
@@ -44,13 +51,17 @@ public class AuthorizationServerConfiguration {
     @Bean
     @Order(1)
     SecurityFilterChain authorizationServerSecurity(HttpSecurity http, AuthorizationServerProperties settings,
-            OAuth2AuthorizationService authorizations) throws Exception {
+            OAuth2AuthorizationService authorizations, RegisteredClientRepository clients, RefreshTokenPolicy refreshTokens,
+            OAuth2TokenGenerator<OAuth2Token> tokenGenerator) throws Exception {
         ResourceIndicators resources = new ResourceIndicators(settings.resourceIds());
         IssuerOnRedirects issuerOnRedirects = new IssuerOnRedirects(settings.issuer().toString());
 
         http.oauth2AuthorizationServer(server -> {
             http.securityMatcher(server.getEndpointsMatcher());
             server
+                    // Explicitly: found by type, Spring would quietly fall back to its own generators,
+                    // which give public clients no refresh token.
+                    .tokenGenerator(tokenGenerator)
                     .authorizationEndpoint(endpoint -> endpoint
                             // Spring's checks first (client, redirect_uri, scope, PKCE), then ours.
                             .authorizationCodeRequestAuthenticationValidator(
@@ -58,16 +69,28 @@ public class AuthorizationServerConfiguration {
                                             .andThen(resources.authorizationRequestValidator()))
                             .authorizationResponseHandler(issuerOnRedirects)
                             .errorResponseHandler(issuerOnRedirects))
-                    .tokenEndpoint(token -> token.authenticationProviders(providers -> providers.replaceAll(
-                            provider -> provider instanceof OAuth2AuthorizationCodeAuthenticationProvider
-                                    ? new ResourceBoundAuthorizationCodeProvider(provider, authorizations, resources)
-                                    : provider)))
+                    // Public clients present only a client_id when refreshing (see PublicClientRefreshAuthentication).
+                    .clientAuthentication(client -> client
+                            .authenticationConverters(converters -> converters.add(0,
+                                    new PublicClientRefreshAuthentication.Converter()))
+                            .authenticationProviders(providers -> providers.add(0,
+                                    new PublicClientRefreshAuthentication.Provider(clients))))
+                    .tokenEndpoint(token -> token.authenticationProviders(providers -> providers.replaceAll(provider -> {
+                        if (provider instanceof OAuth2AuthorizationCodeAuthenticationProvider) {
+                            return new ResourceBoundAuthorizationCodeProvider(provider, authorizations, resources);
+                        }
+                        if (provider instanceof OAuth2RefreshTokenAuthenticationProvider) {
+                            return new RefreshTokenGrantProvider(provider, authorizations, resources, refreshTokens);
+                        }
+                        return provider;
+                    })))
                     .authorizationServerMetadataEndpoint(metadata -> metadata
                             .authorizationServerMetadataCustomizer(builder -> builder
                                     // Only what this server actually supports for its clients.
                                     .responseTypes(types -> types.retainAll(List.of("code")))
-                                    .grantTypes(types -> types.retainAll(
-                                            List.of(AuthorizationGrantType.AUTHORIZATION_CODE.getValue())))
+                                    .grantTypes(types -> types.retainAll(List.of(
+                                            AuthorizationGrantType.AUTHORIZATION_CODE.getValue(),
+                                            AuthorizationGrantType.REFRESH_TOKEN.getValue())))
                                     .tokenEndpointAuthenticationMethods(methods -> {
                                         methods.clear();
                                         methods.add(ClientAuthenticationMethod.NONE.getValue());
@@ -116,9 +139,11 @@ public class AuthorizationServerConfiguration {
         return new JdbcRegisteredClientRepository(jdbc);
     }
 
+    /** Spring's JDBC store, with refresh token reuse detection around it. */
     @Bean
-    OAuth2AuthorizationService authorizationService(JdbcOperations jdbc, RegisteredClientRepository clients) {
-        return new JdbcOAuth2AuthorizationService(jdbc, clients);
+    OAuth2AuthorizationService authorizationService(JdbcOperations jdbc, RegisteredClientRepository clients,
+            RefreshTokenHistory history) {
+        return new ReuseDetectingAuthorizationService(new JdbcOAuth2AuthorizationService(jdbc, clients), history);
     }
 
     @Bean
@@ -130,5 +155,22 @@ public class AuthorizationServerConfiguration {
     @Bean
     OAuth2TokenCustomizer<JwtEncodingContext> accessTokenCustomizer(UserRepository users) {
         return new AccessTokenCustomizer(users);
+    }
+
+    @Bean
+    RefreshTokenPolicy refreshTokenPolicy(AuthorizationServerProperties settings, Clock clock) {
+        return new RefreshTokenPolicy(settings, clock);
+    }
+
+    /**
+     * JWT access tokens (signed with the current key, shaped by the customizer) and rotating
+     * refresh tokens, for public clients too. No opaque access tokens.
+     */
+    @Bean
+    OAuth2TokenGenerator<OAuth2Token> tokenGenerator(JwtEncoder encoder, OAuth2TokenCustomizer<JwtEncodingContext> customizer,
+            RefreshTokenPolicy refreshTokens) {
+        JwtGenerator jwt = new JwtGenerator(encoder);
+        jwt.setJwtCustomizer(customizer);
+        return new DelegatingOAuth2TokenGenerator(jwt, refreshTokens);
     }
 }

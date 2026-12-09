@@ -79,6 +79,10 @@ securemcp:
     access-token-ttl: 10m
     # Long enough for the client to exchange it, no longer; each code works once.
     authorization-code-ttl: 60s
+    # Refresh tokens rotate on every use. A token unused for the idle timeout expires; no token
+    # outlives the max lifetime, counted from sign-in.
+    refresh-token-idle-timeout: 7d
+    refresh-token-max-lifetime: 30d
     # Pre-registered public clients (others arrive by CIMD or DCR):
     #   clients:
     #     - client-id: example-cli

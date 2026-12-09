@@ -54,6 +54,32 @@ published as previous, so its tokens verify everywhere.
 The signer picks the one key with a private half loaded. This is our own `JwtEncoder`;
 Spring's default refuses to choose when the JWK source holds more than one RSA key.
 
+### Public clients get rotating refresh tokens
+
+Spring Authorization Server issues no refresh tokens to public clients. OAuth 2.1 allows
+them if they are sender-constrained or rotated, and every MCP client here is public. So:
+
+- **Rotation.** Every refresh spends the token and issues a new one.
+- **Reuse detection.** The SHA-256 of each spent token is kept in
+  `refresh_token_history`. If a spent token is presented again, the whole authorization
+  (the "family") is removed, and the user must sign in again. A legitimate client that
+  retries a refresh whose answer it lost is treated the same way; that is the price of
+  detecting theft. Access tokens already issued stay valid at mcp-server until they expire,
+  at most 10 minutes.
+- **Limits.** A token unused for 7 days expires (`refresh-token-idle-timeout`). No token
+  outlives 30 days from sign-in (`refresh-token-max-lifetime`): a refresh near the end
+  gets a token capped at that point. Both limits are checked again before Spring's own
+  expiry check.
+- **Resource.** A refresh request must repeat the RFC 8707 resource bound at sign-in, or it
+  gets `invalid_target`, and nothing is spent.
+- **Client identification.** On a refresh, a public client is identified by its
+  `client_id` alone. The refresh token is the proof, and the grant checks it was issued to
+  that client.
+- **Pruning.** Spent-token hashes are pruned hourly, once older than the maximum lifetime.
+
+Two concurrent refreshes with the same token can both succeed. One of the two new tokens is
+then recorded as spent, so the family is revoked the next time it is used.
+
 ## TODO before deployment behind the ALB
 
 - **Client address for the sign-in throttle.** `LoginThrottle` keys on

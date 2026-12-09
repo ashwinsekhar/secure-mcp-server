@@ -27,6 +27,9 @@ public final class PublicClients {
                 .clientName(clientName)
                 .clientAuthenticationMethod(ClientAuthenticationMethod.NONE)
                 .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+                // Rotated on every use, reuse revokes the family, and both lifetimes are capped
+                // (RefreshTokenPolicy, ReuseDetectingAuthorizationService).
+                .authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN)
                 .redirectUris(uris -> uris.addAll(redirectUris))
                 .scopes(scopes -> scopes.addAll(Scopes.ALL))
                 .clientSettings(ClientSettings.builder()
@@ -38,6 +41,8 @@ public final class PublicClients {
                         .accessTokenFormat(OAuth2TokenFormat.SELF_CONTAINED)
                         .accessTokenTimeToLive(settings.accessTokenTtl())
                         .authorizationCodeTimeToLive(settings.authorizationCodeTtl())
+                        .refreshTokenTimeToLive(settings.refreshTokenIdleTimeout())
+                        .reuseRefreshTokens(false)
                         .build())
                 .build();
     }

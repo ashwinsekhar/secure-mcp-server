@@ -20,11 +20,16 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param accessTokenTtl      access token lifetime: short, because a JWT stays valid at the
  *                            resource server until it expires
  * @param authorizationCodeTtl authorization code lifetime
+ * @param refreshTokenIdleTimeout a refresh token unused for this long expires; each refresh
+ *                            issues a new one
+ * @param refreshTokenMaxLifetime no refresh token outlives this, counted from sign-in: then
+ *                            the user signs in again
  * @param clients             pre-registered public clients
  */
 @ConfigurationProperties("securemcp.authorization")
 public record AuthorizationServerProperties(URI issuer, List<URI> resources, Duration accessTokenTtl,
-        Duration authorizationCodeTtl, List<Client> clients) {
+        Duration authorizationCodeTtl, Duration refreshTokenIdleTimeout, Duration refreshTokenMaxLifetime,
+        List<Client> clients) {
 
     public AuthorizationServerProperties {
         requireUrl("issuer", issuer);
@@ -40,6 +45,12 @@ public record AuthorizationServerProperties(URI issuer, List<URI> resources, Dur
         resources = List.copyOf(resources);
         accessTokenTtl = positive("access-token-ttl", accessTokenTtl);
         authorizationCodeTtl = positive("authorization-code-ttl", authorizationCodeTtl);
+        refreshTokenIdleTimeout = positive("refresh-token-idle-timeout", refreshTokenIdleTimeout);
+        refreshTokenMaxLifetime = positive("refresh-token-max-lifetime", refreshTokenMaxLifetime);
+        if (refreshTokenMaxLifetime.compareTo(refreshTokenIdleTimeout) < 0) {
+            throw new IllegalArgumentException(
+                    "securemcp.authorization.refresh-token-max-lifetime must not be shorter than the idle timeout");
+        }
         clients = clients == null ? List.of() : List.copyOf(clients);
     }
 

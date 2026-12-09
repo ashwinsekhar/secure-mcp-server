@@ -64,7 +64,7 @@ class AuthorizationCodeFlowTest {
 
         Map<String, Object> tokens = json(browser.post("/oauth2/token", tokenParameters(callback.get("code"), verifier)));
         assertThat(tokens).containsEntry("token_type", "Bearer").containsEntry("scope", "inventory:read")
-                .doesNotContainKey("refresh_token");
+                .containsKey("refresh_token");
         assertThat(((Number) tokens.get("expires_in")).intValue()).isBetween(599, 600);
         assertAccessToken((String) tokens.get("access_token"), "demo-clerk", AuthServerTest.RESOURCE, "inventory:read");
     }
@@ -348,7 +348,7 @@ class AuthorizationCodeFlowTest {
                 .containsEntry("jwks_uri", AuthServerTest.ISSUER + "/oauth2/jwks")
                 .containsEntry("authorization_response_iss_parameter_supported", true)
                 .containsEntry("response_types_supported", List.of("code"))
-                .containsEntry("grant_types_supported", List.of("authorization_code"))
+                .containsEntry("grant_types_supported", List.of("authorization_code", "refresh_token"))
                 .containsEntry("code_challenge_methods_supported", List.of("S256"))
                 .containsEntry("token_endpoint_auth_methods_supported", List.of("none"))
                 .containsEntry("scopes_supported", List.of("inventory:read", "inventory:write", "audit:read"))

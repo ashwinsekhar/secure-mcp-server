@@ -20,7 +20,7 @@ class SigningKeyConfigurationTest {
                 Duration.ofMinutes(30), Duration.ofMinutes(10), Duration.ofMinutes(5));
         AuthorizationServerProperties authorization = new AuthorizationServerProperties(
                 URI.create("https://auth.example"), List.of(URI.create("https://mcp.example/mcp")),
-                Duration.ofMinutes(30), Duration.ofSeconds(60), List.of());
+                Duration.ofMinutes(30), Duration.ofSeconds(60), Duration.ofDays(7), Duration.ofDays(30), List.of());
 
         assertThatThrownBy(() -> new SigningKeyConfiguration().signingKeys(null, keys, authorization,
                 Clock.systemUTC(), null)).hasMessageContaining("rotation-interval must be longer than access-token-ttl");
