@@ -154,6 +154,11 @@ class ClientMetadataDocumentTest {
         String metadataService = "https://169.254.169.254/latest/meta-data";
         assertThat(clerk.get(authorizePath(request(metadataService))).statusCode()).isEqualTo(400);
         assertThat(documents.fetches(metadataService)).isZero();
+        // Other ports on public hosts are not reachable either, so the fetcher cannot probe them.
+        String otherPort = "https://app.example:6379/client.json";
+        documents.serve(otherPort, "Port Prober", AuthServerTest.REDIRECT_URI);
+        assertThat(clerk.get(authorizePath(request(otherPort))).statusCode()).isEqualTo(400);
+        assertThat(documents.fetches(otherPort)).isZero();
         assertThat(registered(loopback)).isFalse();
     }
 

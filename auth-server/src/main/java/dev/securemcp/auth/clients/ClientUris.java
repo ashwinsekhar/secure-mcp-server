@@ -43,6 +43,7 @@ public final class ClientUris {
         }
         String path = uri.getRawPath();
         if (!"https".equals(uri.getScheme()) || uri.getHost() == null || uri.getRawUserInfo() != null
+                || (uri.getPort() != -1 && uri.getPort() != 443)
                 || uri.getRawQuery() != null || uri.getRawFragment() != null || path == null || path.length() < 2
                 || isIpLiteral(uri.getHost()) || hasDotSegment(path)) {
             return Optional.empty();

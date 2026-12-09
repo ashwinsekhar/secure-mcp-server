@@ -126,8 +126,9 @@ at that point.
 The fetch is the server-side request forgery (SSRF) surface, so every limit sits in one
 class:
 
-- **URL:** https, a host name rather than an IP literal, no user info, no query, no
-  dot segments.
+- **URL:** https on the default port (443), a host name rather than an IP literal, no user
+  info, no query, no dot segments. Any other port would let the fetcher probe services on
+  public hosts.
 - **Addresses:** the host must resolve only to public addresses. One internal address
   refuses the whole host. Ruled out are private, loopback, link-local (including the cloud
   metadata service), carrier-grade NAT, documentation and multicast ranges, plus IPv6 forms
@@ -168,6 +169,7 @@ for MCP clients. It is limited in other ways:
 Private-use URI schemes (`myapp:/callback`, RFC 8252 7.1) are not accepted for either kind
 of client. MCP clients use loopback or https redirects, and a custom scheme can be claimed
 by any app on the device.
+
 
 ## TODO before deployment behind the ALB
 

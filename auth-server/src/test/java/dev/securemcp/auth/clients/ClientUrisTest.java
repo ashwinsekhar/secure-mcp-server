@@ -10,7 +10,7 @@ class ClientUrisTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "https://app.example/client.json", "https://app.example/.well-known/oauth-client",
-            "https://app.example:8443/clients/mcp"})
+            "https://app.example:443/clients/mcp"})
     void documentUrlsAreAccepted(String clientId) {
         assertThat(ClientUris.documentUrl(clientId)).isPresent();
     }
@@ -19,6 +19,9 @@ class ClientUrisTest {
     @ValueSource(strings = {
             "http://app.example/client.json",            // not https
             "https://app.example", "https://app.example/", // no path
+            "https://app.example:8443/client.json",      // not the default port: no port probing
+            "https://app.example:22/client.json",
+            "https://app.example:0/client.json",
             "https://app.example/client.json#x",         // fragment
             "https://user@app.example/client.json",      // user info
             "https://app.example/client.json?v=1",       // query
