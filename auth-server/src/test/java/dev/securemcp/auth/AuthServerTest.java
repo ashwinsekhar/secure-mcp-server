@@ -23,6 +23,7 @@ import org.springframework.test.context.TestPropertySource;
 @TestPropertySource(properties = {
         "DEMO_CLERK_PASSWORD=" + AuthServerTest.CLERK_PASSWORD,
         "DEMO_AUDITOR_PASSWORD=" + AuthServerTest.AUDITOR_PASSWORD,
+        "securemcp.signing-keys.encryption-key=" + AuthServerTest.ENCRYPTION_KEY,
         "securemcp.authorization.issuer=" + AuthServerTest.ISSUER,
         "securemcp.authorization.resources[0]=" + AuthServerTest.RESOURCE,
         "securemcp.authorization.resources[1]=" + AuthServerTest.OTHER_RESOURCE,
@@ -38,6 +39,8 @@ public @interface AuthServerTest {
     String ISSUER = "http://localhost:9000";
     String RESOURCE = "http://localhost:8080/mcp";
     String OTHER_RESOURCE = "https://other-mcp.example/mcp";
+    /** 32 bytes, base64: the key encryption key for the signing keys. Tests only. */
+    String ENCRYPTION_KEY = "dGVzdC1vbmx5LWtleS1lbmNyeXB0aW9uLWtleS0zMmI=";
     String CLIENT_ID = "test-client";
     String REDIRECT_URI = "https://client.example/callback";
 }

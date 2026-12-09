@@ -24,6 +24,36 @@ A sign-in that finds no free slot within `max-wait` (default 200 ms) gets `503` 
 A known and an unknown username get the same 503, so the cap reveals nothing about which
 accounts exist.
 
+### Signing keys are persisted, encrypted and rotated
+
+Access tokens are signed with RS256 keys kept in the `signing_keys` table. Each key moves
+through four states: next, then current, then previous, then retired.
+
+- **next** is published in the JWKS for at least `publish-ahead` (1 day) before it signs.
+  Resource servers therefore already hold it when the first token it signed arrives.
+- **current** signs every token. Its private half is the only one in memory.
+- **previous** stays published for one more `rotation-interval` (30 days) after it stops
+  signing. That is far longer than the 10-minute token lifetime. Startup fails unless
+  `rotation-interval` is longer than `access-token-ttl` plus `refresh-interval`.
+- **retired** is unpublished, and its private half is erased from the row.
+
+The private halves are stored as AES-256-GCM ciphertext under a key encryption key (KEK). The
+KEK comes from the environment, has no default and never goes to the database. The
+authenticated data covers the kid and the exact public JWK. Every published key is decrypted
+when it is loaded, so a row edited or added by someone with database access but without the
+KEK is refused, never published. Each row records the KEK's fingerprint, so a wrong KEK
+fails startup with a message naming the setting. KEK rotation is not built: `kek_id` leaves
+room for it.
+
+Every instance reloads the keys and checks for rotation every `refresh-interval` (5 minutes).
+A Postgres advisory lock (`pg_advisory_xact_lock`) makes exactly one instance carry out a
+given rotation. A unique index allows at most one next, one current and one previous key.
+Until an instance reloads, it keeps signing with the old current key, which is still
+published as previous, so its tokens verify everywhere.
+
+The signer picks the one key with a private half loaded. This is our own `JwtEncoder`;
+Spring's default refuses to choose when the JWK source holds more than one RSA key.
+
 ## TODO before deployment behind the ALB
 
 - **Client address for the sign-in throttle.** `LoginThrottle` keys on

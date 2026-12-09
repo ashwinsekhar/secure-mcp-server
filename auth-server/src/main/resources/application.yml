@@ -58,6 +58,18 @@ securemcp:
     # password is not evaluated.
     max-concurrent: 4
     max-wait: 200ms
+  signing-keys:
+    # Access-token signing keys, stored in Postgres encrypted under this key encryption key.
+    # No default (docs/adr/0008): set SECUREMCP_SIGNING_KEYS_ENCRYPTION_KEY to 32 random
+    # bytes, base64 (openssl rand -base64 32). Losing it means new keys and every token
+    # re-issued; leaking it together with the database leaks the signing keys.
+    #   encryption-key:
+    # A key signs for rotation-interval. Its successor is published publish-ahead earlier (longer
+    # than any resource server caches the JWKS), and it stays published for one more interval.
+    rotation-interval: 30d
+    publish-ahead: 1d
+    # How often each instance reloads the keys and checks whether rotation is due.
+    refresh-interval: 5m
   authorization:
     # No defaults for issuer and resources (docs/adr/0008): startup fails until both are set,
     # e.g. with SECUREMCP_AUTHORIZATION_ISSUER and SECUREMCP_AUTHORIZATION_RESOURCES.
