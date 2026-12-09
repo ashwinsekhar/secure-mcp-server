@@ -70,6 +70,27 @@ securemcp:
     publish-ahead: 1d
     # How often each instance reloads the keys and checks whether rotation is due.
     refresh-interval: 5m
+  client-registration:
+    # Clients that are not pre-registered (docs/adr/0008).
+    metadata-documents:
+      # Client ID Metadata Documents (the client_id is an https URL), fetched at /authorize.
+      # Cache-Control is honoured, within these bounds.
+      min-cache: 5m
+      max-cache: 24h
+      # A document that could not be fetched or used is not tried again for this long.
+      failure-cache: 5m
+      # Until a user consents, the client is provisional and deleted after this long.
+      unconfirmed-ttl: 1h
+      max-concurrent-fetches: 8
+    dynamic:
+      # Dynamic Client Registration (RFC 7591): deprecated by the MCP spec, kept for clients
+      # that do not support metadata documents yet. Public clients only.
+      enabled: true
+      max-per-address: 10
+      max-total: 200
+      window: 1h
+      # A registered client never used for an authorization is deleted after this long.
+      unused-ttl: 24h
   authorization:
     # No defaults for issuer and resources (docs/adr/0008): startup fails until both are set,
     # e.g. with SECUREMCP_AUTHORIZATION_ISSUER and SECUREMCP_AUTHORIZATION_RESOURCES.

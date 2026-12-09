@@ -103,6 +103,72 @@ POST it relies on the single-use `state`, bound to the user's pending request. A
 filter adds the usual CSRF token check to that POST as well, because consent hands out
 access.
 
+### Clients that were not pre-registered
+
+The MCP spec prefers Client ID Metadata Documents (CIMD) and keeps Dynamic Client
+Registration (DCR, RFC 7591) as a deprecated fallback. This server supports both. Every
+client they produce is the same public client as a configured one: no secret, PKCE S256,
+code and refresh grants, consent required. Nothing a client sends can change that.
+
+**Metadata documents.** If the `client_id` is an https URL, the document at that URL
+describes the client. It is fetched only at the authorization endpoint, and only for a
+signed-in user. Anyone else is sent to sign in first, so strangers cannot make the server
+fetch URLs. The token endpoint never fetches. The document must:
+
+- name exactly the URL it was fetched from as its `client_id`;
+- describe a public client, with no secret and the `none` auth method;
+- list 1 to 10 redirect URIs, each https or http on localhost, without a fragment.
+
+Anything else in the document is ignored. A document that fails these checks ends the
+request with a plain 400. Nothing is redirected, because its redirect URIs are not trusted
+at that point.
+
+The fetch is the server-side request forgery (SSRF) surface, so every limit sits in one
+class:
+
+- **URL:** https, a host name rather than an IP literal, no user info, no query, no
+  dot segments.
+- **Addresses:** the host must resolve only to public addresses. One internal address
+  refuses the whole host. Ruled out are private, loopback, link-local (including the cloud
+  metadata service), carrier-grade NAT, documentation and multicast ranges, plus IPv6 forms
+  that embed IPv4. The HTTP client connects to exactly the addresses that were checked, so a
+  second, different DNS answer (rebinding) never gets used.
+- **Request:** no redirects, proxy, cookies or retries. 2 s to connect, and 3 s in total,
+  enforced by cancelling the request, so a server that trickles bytes is cut off.
+- **Response:** at most 5 KiB, only `application/json`, only status 200.
+- **Concurrency:** at most 8 fetches at once; more get 503 with Retry-After.
+
+Apache HttpClient 5 is used instead of the JDK client because its DNS resolver can be
+replaced, which is what makes the address pinning possible.
+
+A fetched document is cached for its `max-age`, clamped to between 5 minutes and 24 hours.
+`no-store`, or no max-age at all, gets 5 minutes. A failed fetch is not retried for 5
+minutes. The client is kept as an ordinary registered client, so the token endpoint finds
+it without fetching anything. It stays provisional until a user consents to it, and
+provisional clients are deleted after an hour. Fetching therefore leaves nothing permanent
+behind unless a person approved the client. The consent page shows the `client_id` URL
+next to the name the document claims, and the URL is what identifies the client. A
+pre-registered client whose `client_id` happens to be a URL keeps its configuration, and
+nothing is fetched for it.
+
+**Dynamic registration** is open, since an initial access token would defeat its purpose
+for MCP clients. It is limited in other ways:
+
+- `token_endpoint_auth_method` must be `none`. Omitting it means RFC 7591's default,
+  `client_secret_basic`, so it is refused.
+- Redirect URIs follow the same rules as metadata documents.
+- Grant and response types other than code and refresh are refused.
+- Every client gets the standard scopes, whatever the request asked for.
+- Each address may register 10 clients an hour, and all addresses together 200. The limits
+  are kept in memory, per instance, and bound how fast the table can grow.
+- A client that nobody has authorized or consented to within 24 hours is deleted.
+- DCR can be turned off (`securemcp.client-registration.dynamic.enabled`). The endpoint
+  then answers 404.
+
+Private-use URI schemes (`myapp:/callback`, RFC 8252 7.1) are not accepted for either kind
+of client. MCP clients use loopback or https redirects, and a custom scheme can be claimed
+by any app on the device.
+
 ## TODO before deployment behind the ALB
 
 - **Client address for the sign-in throttle.** `LoginThrottle` keys on
@@ -114,3 +180,8 @@ access.
   the header from anyone else would let an attacker pick a new address per request and evade
   the throttle. This belongs to the infrastructure milestone, where the subnets are known.
   Test it with a forged `X-Forwarded-For` from outside the trusted range.
+  The dynamic registration rate limit (`RegistrationRateLimitFilter`) keys on the same
+  address and needs the same fix.
+- **Egress for metadata documents.** The auth-server tasks need outbound https (a NAT
+  gateway) to fetch documents. Give them an egress security group limited to port 443, as
+  a second layer beneath the address checks in code.

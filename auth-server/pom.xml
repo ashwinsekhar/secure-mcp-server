@@ -32,6 +32,13 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-security-oauth2-authorization-server</artifactId>
         </dependency>
+        <!-- Fetches Client ID Metadata Documents (docs/adr/0008). Chosen over the JDK HttpClient
+             for its pluggable DNS resolver: the addresses checked against the SSRF rules are the
+             exact ones connected to, so DNS rebinding cannot slip in between. Version from Boot. -->
+        <dependency>
+            <groupId>org.apache.httpcomponents.client5</groupId>
+            <artifactId>httpclient5</artifactId>
+        </dependency>
         <!-- Server-rendered login and consent pages. Templates escape every value by default,
              which matters on pages that show client-supplied names and URLs. -->
         <dependency>

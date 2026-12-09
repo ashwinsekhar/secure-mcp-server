@@ -4,10 +4,17 @@ import java.time.Clock;
 import java.util.List;
 import java.util.Set;
 
+import dev.securemcp.auth.clients.ClientMetadataDocuments;
+import dev.securemcp.auth.clients.ClientRegistrationProperties;
+import dev.securemcp.auth.clients.ConfirmingConsentService;
+import dev.securemcp.auth.clients.DynamicRegistration;
+import dev.securemcp.auth.clients.MetadataDocumentResolutionFilter;
+import dev.securemcp.auth.clients.RegistrationRateLimitFilter;
 import dev.securemcp.auth.users.UserRepository;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
@@ -21,6 +28,8 @@ import org.springframework.security.oauth2.server.authorization.OAuth2Authorizat
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationValidator;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationConsentAuthenticationProvider;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientRegistrationAuthenticationProvider;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientRegistrationAuthenticationValidator;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2RefreshTokenAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.client.JdbcRegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
@@ -49,6 +58,7 @@ public class AuthorizationServerConfiguration {
 
     /** Spring Authorization Server's default path, which this server keeps. */
     static final String AUTHORIZATION_ENDPOINT = "/oauth2/authorize";
+    static final String REGISTRATION_ENDPOINT = "/oauth2/register";
 
     /** Served by the browser-facing chain (ConsentController). */
     public static final String CONSENT_PAGE = "/oauth2/consent";
@@ -58,10 +68,13 @@ public class AuthorizationServerConfiguration {
     @Order(1)
     SecurityFilterChain authorizationServerSecurity(HttpSecurity http, AuthorizationServerProperties settings,
             OAuth2AuthorizationService authorizations, RegisteredClientRepository clients, RefreshTokenPolicy refreshTokens,
-            OAuth2TokenGenerator<OAuth2Token> tokenGenerator, UserRepository users) throws Exception {
+            OAuth2TokenGenerator<OAuth2Token> tokenGenerator, UserRepository users,
+            ClientMetadataDocuments documents, DynamicRegistration dynamicRegistration,
+            ClientRegistrationProperties registration, Clock clock) throws Exception {
         ResourceIndicators resources = new ResourceIndicators(settings.resourceIds());
         RoleScopes roleScopes = new RoleScopes(users, authorizations);
         IssuerOnRedirects issuerOnRedirects = new IssuerOnRedirects(settings.issuer().toString());
+        LoginUrlAuthenticationEntryPoint signIn = new LoginUrlAuthenticationEntryPoint(LOGIN_PAGE);
 
         http.oauth2AuthorizationServer(server -> {
             http.securityMatcher(server.getEndpointsMatcher());
@@ -90,6 +103,18 @@ public class AuthorizationServerConfiguration {
                             }))
                             .authorizationResponseHandler(issuerOnRedirects)
                             .errorResponseHandler(issuerOnRedirects))
+                    // Deprecated fallback for clients without metadata documents: open, public clients
+                    // only, rate-limited (RegistrationRateLimitFilter), unused clients pruned.
+                    .clientRegistrationEndpoint(endpoint -> endpoint
+                            .openRegistrationAllowed(true)
+                            .authenticationProviders(providers -> providers.forEach(provider -> {
+                                if (provider instanceof OAuth2ClientRegistrationAuthenticationProvider registering) {
+                                    registering.setAuthenticationValidator(
+                                            new OAuth2ClientRegistrationAuthenticationValidator()
+                                                    .andThen(dynamicRegistration.validator()));
+                                    registering.setRegisteredClientConverter(dynamicRegistration.converter());
+                                }
+                            })))
                     // Public clients present only a client_id when refreshing (see PublicClientRefreshAuthentication).
                     .clientAuthentication(client -> client
                             .authenticationConverters(converters -> converters.add(0,
@@ -133,15 +158,23 @@ public class AuthorizationServerConfiguration {
                                         claims.remove("tls_client_certificate_bound_access_tokens");
                                         claims.remove("dpop_signing_alg_values_supported");
                                     })
+                                    .claim("client_id_metadata_document_supported", true)
                                     .claim("authorization_response_iss_parameter_supported", true)));
         });
         http
                 // Spring exempts its endpoints from CSRF; the consent POST still needs the token.
                 .addFilterAfter(new ConsentCsrfFilter(), CsrfFilter.class)
-                .authorizeHttpRequests(requests -> requests.anyRequest().authenticated())
+                // A client_id that is a metadata document URL is resolved before Spring looks it up.
+                .addFilterAfter(new MetadataDocumentResolutionFilter(AUTHORIZATION_ENDPOINT, documents, signIn),
+                        CsrfFilter.class)
+                .addFilterAfter(new RegistrationRateLimitFilter(REGISTRATION_ENDPOINT, registration, clock),
+                        CsrfFilter.class)
+                .authorizeHttpRequests(requests -> requests
+                        .requestMatchers(HttpMethod.POST, REGISTRATION_ENDPOINT).permitAll()
+                        .anyRequest().authenticated())
                 .exceptionHandling(exceptions -> exceptions
                         // Not signed in at the authorization endpoint: the sign-in page, then back.
-                        .defaultAuthenticationEntryPointFor(new LoginUrlAuthenticationEntryPoint(LOGIN_PAGE),
+                        .defaultAuthenticationEntryPointFor(signIn,
                                 PathPatternRequestMatcher.withDefaults().matcher(AUTHORIZATION_ENDPOINT))
                         // Every other endpoint is for machines: an OAuth error, never a redirect.
                         .defaultAuthenticationEntryPointFor(new InvalidClientEntryPoint(), AnyRequestMatcher.INSTANCE));
@@ -171,8 +204,9 @@ public class AuthorizationServerConfiguration {
 
     @Bean
     OAuth2AuthorizationConsentService authorizationConsentService(JdbcOperations jdbc,
-            RegisteredClientRepository clients) {
-        return new JdbcOAuth2AuthorizationConsentService(jdbc, clients);
+            RegisteredClientRepository clients, ClientMetadataDocuments documents) {
+        // The first consent to a client from a metadata document makes it permanent.
+        return new ConfirmingConsentService(new JdbcOAuth2AuthorizationConsentService(jdbc, clients), documents);
     }
 
     @Bean
