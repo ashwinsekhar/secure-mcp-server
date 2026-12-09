@@ -4,6 +4,8 @@ A remote [MCP](https://modelcontextprotocol.io) server in Java (Spring Boot 4.2,
 for a small warehouse inventory, built to show production-grade authorization, operations and
 documentation. It speaks MCP protocol revision **2026-07-28** (stateless Streamable HTTP).
 
+Built with Claude Code as a pair programmer; every change reviewed and committed by me.
+
 It is two services:
 
 - **mcp-server**, an OAuth 2.1 resource server. Every request to `/mcp` needs a Bearer token
@@ -75,7 +77,7 @@ client with curl, with no shortcuts into the server:
 - **Refresh tokens:** they rotate; a spent one ends its whole family; revocation works,
   and an unknown token gets 200.
 
-27 checks in all. It exits non-zero on the first wrong answer, and CI runs it on every push.
+27 checks in all (2026-12-09). It exits non-zero on the first wrong answer, and CI runs it on every push.
 
 Demo data is kept in a Docker volume between runs. To reset it: `docker compose down -v`.
 
@@ -84,7 +86,7 @@ How long it takes, measured on 2026-12-09 (Windows 11, Docker 29.10.1, Docker Co
 
 | Run | Time |
 |---|---|
-| Images already built; start the stack and run the smoke test | 21.0 to 21.6 s (4 runs) |
+| Images already built; start the stack and run the smoke test | 21.0 to 21.5 s (3 runs) |
 | Images rebuilt with `docker compose build --no-cache` | 53.4 s build, then 21.6 s start and smoke test |
 
 The base images and Maven dependencies were already downloaded. The very first run also
@@ -184,6 +186,7 @@ at their first request, a token-less 2025 `initialize`, which gets 401. The 30th
 | Foreign Host/Origin rejected | pass (403) | pass (403) | pass (403) |
 | Localhost Host/Origin accepted | fail: 403 `Invalid Origin header` | fail: 400 `Missing required header: Mcp-Method` | fail: 401 (no token) |
 
+The first two columns are earlier runs (2026-12-08), recorded in ADR 0006.
 The Origin check runs before authorization and accepts localhost. The remaining failure is
 that the scenario sends neither a token nor a 2026-07-28 request.
 Reproduce: `npx @modelcontextprotocol/conformance@0.1.16 server --url http://localhost:8080/mcp`
@@ -232,3 +235,8 @@ Reproduce: `npx @modelcontextprotocol/conformance@0.1.16 server --url http://loc
 ## Build from source
 
 Java 21. `./mvnw verify` builds and runs all tests (Docker is needed for Testcontainers).
+
+## License and security
+
+Apache License 2.0, see [LICENSE](LICENSE). To report a vulnerability, see
+[SECURITY.md](SECURITY.md); to contribute, see [CONTRIBUTING.md](CONTRIBUTING.md).
