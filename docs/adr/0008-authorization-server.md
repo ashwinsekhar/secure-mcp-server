@@ -166,9 +166,11 @@ for MCP clients. It is limited in other ways:
 - DCR can be turned off (`securemcp.client-registration.dynamic.enabled`). The endpoint
   then answers 404.
 
-Private-use URI schemes (`myapp:/callback`, RFC 8252 7.1) are not accepted for either kind
-of client. MCP clients use loopback or https redirects, and a custom scheme can be claimed
-by any app on the device.
+Private-use URI schemes (`myapp:/callback`, RFC 8252 7.1) are deliberately refused for
+every kind of client, and this is not a gap to fill later. Any app on the device can claim a
+custom scheme, so a code sent to one can land in the wrong app. MCP clients redirect to
+loopback or https. A request without `token_endpoint_auth_method` is also deliberately
+refused, with `invalid_client_metadata` and a description that says to send `"none"`.
 
 
 ## TODO before deployment behind the ALB

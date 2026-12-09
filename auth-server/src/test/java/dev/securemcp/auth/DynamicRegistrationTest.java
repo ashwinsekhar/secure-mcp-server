@@ -99,6 +99,8 @@ class DynamicRegistrationTest {
 
         assertThat(response.statusCode()).isEqualTo(400);
         assertThat(response.body()).contains("invalid_client_metadata");
+        assertThat(JSON.readValue(response.body(), Map.class).get("error_description").toString())
+                .contains("send token_endpoint_auth_method \"none\"");
     }
 
     @Test

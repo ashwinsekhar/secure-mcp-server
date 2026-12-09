@@ -53,6 +53,11 @@ public final class DynamicRegistration {
         return context -> {
             OAuth2ClientRegistration request = context.<OAuth2ClientRegistrationAuthenticationToken>getAuthentication()
                     .getClientRegistration();
+            if (request.getTokenEndpointAuthenticationMethod() == null) {
+                // RFC 7591 would default to client_secret_basic, which needs a secret.
+                throw error("invalid_client_metadata", "token_endpoint_auth_method is missing: send "
+                        + "token_endpoint_auth_method \"none\". Only public clients may register.");
+            }
             if (!"none".equals(request.getTokenEndpointAuthenticationMethod())) {
                 throw error("invalid_client_metadata",
                         "token_endpoint_auth_method must be \"none\": only public clients may register");
