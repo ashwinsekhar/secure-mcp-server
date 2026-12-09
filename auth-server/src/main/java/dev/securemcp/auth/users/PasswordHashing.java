@@ -27,8 +27,14 @@ public class PasswordHashing {
     static final int ITERATIONS = 2;
 
     @Bean
-    PasswordEncoder passwordEncoder() {
-        return encoder();
+    PasswordHashingLimiter passwordHashingLimiter(PasswordHashingLimiter.Settings settings) {
+        return new PasswordHashingLimiter(settings);
+    }
+
+    /** Argon2id, with at most a configured number of hashes in memory at once. */
+    @Bean
+    PasswordEncoder passwordEncoder(PasswordHashingLimiter limiter) {
+        return new BoundedPasswordEncoder(encoder(), limiter);
     }
 
     static PasswordEncoder encoder() {

@@ -52,6 +52,12 @@ securemcp:
     max-failures-per-address: 30
     failures-before-username-slowdown: 5
     username-interval: 10s
+  password-hashing:
+    # Each Argon2id hash holds 19 MiB while it runs. At most this many run at once (76 MiB);
+    # a sign-in that finds no free slot within max-wait gets 503 with Retry-After, and its
+    # password is not evaluated.
+    max-concurrent: 4
+    max-wait: 200ms
   authorization:
     # No defaults for issuer and resources (docs/adr/0008): startup fails until both are set,
     # e.g. with SECUREMCP_AUTHORIZATION_ISSUER and SECUREMCP_AUTHORIZATION_RESOURCES.
