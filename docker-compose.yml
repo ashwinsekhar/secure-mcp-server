@@ -1,8 +1,15 @@
-# Local stack: Postgres, mcp-server with the demo data loaded, and a dev-only token issuer.
+# Local stack: Postgres, the authorization server and mcp-server, with demo data and demo
+# users (docs/adr/0006, 0008).
 #   cp .env.example .env && docker compose up --build
+# Then sign in at http://localhost:9000 as demo-clerk or demo-auditor (passwords in .env).
 # No Redis yet: nothing uses it until caching arrives.
 
 name: secure-mcp-server
+
+# What the two services agree on. The issuer is what browsers on this machine reach, so
+# it is also what tokens carry in "iss" and what the protected resource metadata names.
+x-issuer: &issuer http://localhost:9000
+x-resource: &resource http://localhost:8080/mcp
 
 services:
   postgres:
@@ -14,7 +21,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env}
     volumes:
       - postgres-data:/var/lib/postgresql/data
-    # No published port: only mcp-server talks to the database. For a shell:
+    # No published port: only the two services talk to the database. For a shell:
     #   docker compose exec postgres psql -U "$POSTGRES_USER" "$POSTGRES_DB"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
@@ -23,62 +30,71 @@ services:
       retries: 10
     restart: unless-stopped
 
-  # DEVELOPMENT ONLY: a stand-in authorization server that signs a token for anyone who asks
-  # (dev/token-issuer/DevTokenIssuer.java, docs/adr/0007). It lets mcp-server run locally
-  # with full token validation and no "disable auth" switch. Part B replaces it with the
-  # real authorization server. It refuses to start without the consent variable below.
-  dev-issuer:
-    # The JDK image already used to build mcp-server: runs the single source file directly.
-    image: eclipse-temurin:21-jdk-noble@sha256:43151467884a80872f6b3683c08969a8d07188ce3d0c357da52bb7e931c350c1
-    command: ["java", "-XX:-UsePerfData", "/opt/dev-issuer/DevTokenIssuer.java"]
-    volumes:
-      - ./dev/token-issuer:/opt/dev-issuer:ro
-    user: "10001:10001"
-    read_only: true
-    tmpfs:
-      - /tmp
+  # The OAuth 2.1 authorization server: sign-in, consent, tokens for mcp-server. Its tables
+  # live in their own schema ("auth") of the same database.
+  auth-server:
+    build:
+      context: .
+      target: auth-server
+    image: secure-mcp-auth:local
+    depends_on:
+      postgres:
+        condition: service_healthy
     environment:
-      DEV_ISSUER_I_UNDERSTAND_THIS_IS_INSECURE: "true"
-      # Fixed here, never taken from the request: a token is the same whichever name
-      # (dev-issuer:9000 inside the network, 127.0.0.1:9000 from the host) it was fetched by.
-      DEV_ISSUER_ISSUER: http://dev-issuer:9000
-      DEV_ISSUER_AUDIENCE: http://localhost:8080/mcp
+      # Demo users and plain-http cookies. Refuses to start with any issuer but localhost.
+      SPRING_PROFILES_ACTIVE: demo
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      SECUREMCP_AUTHORIZATION_ISSUER: *issuer
+      SECUREMCP_AUTHORIZATION_RESOURCES: *resource
+      SECUREMCP_SIGNINGKEYS_ENCRYPTIONKEY: ${SIGNING_KEYS_ENCRYPTION_KEY:?copy .env.example to .env}
+      DEMO_CLERK_PASSWORD: ${DEMO_CLERK_PASSWORD:?copy .env.example to .env}
+      DEMO_AUDITOR_PASSWORD: ${DEMO_AUDITOR_PASSWORD:?copy .env.example to .env}
+      # One pre-registered client for the smoke test. Other clients arrive by metadata
+      # document or dynamic registration. Its redirect URI needs no listener: the smoke test
+      # reads the code from the redirect itself.
+      SECUREMCP_AUTHORIZATION_CLIENTS_0_CLIENTID: smoke-test
+      SECUREMCP_AUTHORIZATION_CLIENTS_0_CLIENTNAME: Smoke test
+      SECUREMCP_AUTHORIZATION_CLIENTS_0_REDIRECTURIS_0: http://127.0.0.1:1/callback
     ports:
-      # Loopback only: whoever reaches this port can mint any token.
+      # Loopback only, like everything in this stack.
       - "127.0.0.1:9000:9000"
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9000/health"]
-      interval: 3s
+      # busybox wget is in the Alpine JRE image; no curl needed. Fails on any non-2xx.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/actuator/health"]
+      interval: 5s
       timeout: 3s
-      retries: 10
-      start_period: 20s
-    mem_limit: 256m
+      retries: 5
+      start_period: 60s
+    # Sized with the password hashing cap in mind (docs/adr/0008).
+    mem_limit: 768m
     restart: unless-stopped
 
   mcp-server:
-    build: .
+    build:
+      context: .
+      target: mcp-server
     image: secure-mcp-server:local
     depends_on:
       postgres:
         condition: service_healthy
       # mcp-server fetches the signing keys from it on the first request.
-      dev-issuer:
+      auth-server:
         condition: service_healthy
     environment:
       SPRING_PROFILES_ACTIVE: demo
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
-      # Token validation, configured exactly as for a real authorization server.
-      SECUREMCP_AUTH_RESOURCE: http://localhost:8080/mcp
-      SECUREMCP_AUTH_ISSUER: http://dev-issuer:9000
-      SECUREMCP_AUTH_JWKS_URI: http://dev-issuer:9000/jwks.json
+      SECUREMCP_AUTH_RESOURCE: *resource
+      SECUREMCP_AUTH_ISSUER: *issuer
+      # The keys are fetched inside the compose network: localhost there is mcp-server itself.
+      SECUREMCP_AUTH_JWKS_URI: http://auth-server:9000/oauth2/jwks
     ports:
-      # Loopback only: its tokens come from the dev issuer, which signs for anyone. The MCP
-      # spec also asks local servers to bind to localhost.
+      # Loopback only. The MCP spec also asks local servers to bind to localhost.
       - "127.0.0.1:8080:8080"
     healthcheck:
-      # busybox wget is in the Alpine JRE image; no curl needed. Fails on any non-2xx.
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
       interval: 5s
       timeout: 3s

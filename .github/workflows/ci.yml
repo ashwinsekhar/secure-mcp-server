@@ -28,35 +28,27 @@ jobs:
       # Docker is preinstalled on ubuntu-latest, so Testcontainers works without extra setup.
       - name: Build and test
         run: ./mvnw -B -ntp verify
-      # The dev token issuer signs tokens for anyone: it must never be in the shipped jar
-      # (docs/adr/0007). First prove the check can fail, then run it on the real jar.
-      - name: Dev issuer is not in the jar
-        run: |
-          poison="$RUNNER_TEMP/poison" && mkdir -p "$poison/BOOT-INF/classes"
-          touch "$poison/BOOT-INF/classes/DevTokenIssuer.class"
-          (cd "$poison" && jar cf poisoned.jar BOOT-INF)
-          if scripts/check-no-dev-issuer.sh jar "$poison/poisoned.jar"; then
-            echo "the check did not catch a planted DevTokenIssuer.class" >&2; exit 1
-          fi
-          scripts/check-no-dev-issuer.sh jar mcp-server/target/mcp-server-0.1.0-SNAPSHOT.jar
 
-  # Builds the Docker image and runs the end-to-end smoke test against the compose stack,
-  # so "docker compose up" keeps working on every push, not just on someone's laptop.
+  # Builds both images and runs the end-to-end smoke test against the compose stack (sign-in,
+  # consent and the code flow included), so "docker compose up" keeps working on every push,
+  # not just on someone's laptop.
   smoke-test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # docker compose, curl and jq are preinstalled on ubuntu-latest.
+      # docker compose, curl, jq and openssl are preinstalled on ubuntu-latest.
       - name: Use the example environment
         run: cp .env.example .env
       - name: Build image, start stack, run smoke test
         run: scripts/smoke-test.sh
-      - name: Dev issuer is not in the image
-        run: scripts/check-no-dev-issuer.sh image secure-mcp-server:local
+      # The demo profile (known passwords, insecure cookies) must never be what a deployment
+      # runs: no image enables it by default, and with a real issuer it refuses to start.
+      - name: Demo profile guard
+        run: scripts/check-demo-profile-guard.sh
       - name: Server logs
         if: failure()
-        run: docker compose logs --no-color mcp-server dev-issuer postgres
+        run: docker compose logs --no-color auth-server mcp-server postgres
       - name: Stop stack
         if: always()
         run: docker compose down -v

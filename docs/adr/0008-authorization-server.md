@@ -183,6 +183,29 @@ sign-in works afterwards. Revoking an access token marks it revoked here, but mc
 checks access tokens locally, so it stays usable until it expires, at most 10 minutes later.
 To cut access sooner, revoke the refresh token.
 
+### The local stack runs the real authorization server
+
+The dev token issuer from ADR 0007 is gone. It signed a token for anyone who asked, which
+was fine while there was nothing else. `docker compose up` now runs auth-server next to
+mcp-server, built from the same Dockerfile (two targets). The demo profile creates the two
+demo users, with passwords from `.env`. The issuer is `http://localhost:9000`, because
+browsers on the machine must reach it, and tokens, metadata and mcp-server all use that
+value. mcp-server fetches the signing keys inside the network at
+`http://auth-server:9000/oauth2/jwks`. One client, `smoke-test`, is pre-registered for the
+smoke test. Its redirect URI needs no listener, because the test reads the code from the
+redirect itself.
+
+The demo profile is guarded twice, because it means known passwords and cookies without
+`Secure`:
+
+- **At runtime**, auth-server refuses to start in the demo profile unless the issuer is
+  `http://localhost` or `http://127.0.0.1`. It fails while the application starts, before
+  it serves a request or writes a demo user.
+- **In CI**, `scripts/check-demo-profile-guard.sh` starts both images with no configuration
+  and requires Spring to report the default profile only. It then starts auth-server with
+  the demo profile and an https issuer, and requires it to exit with the guard's message.
+  This replaces the old check that the dev issuer was not in the jar.
+
 ## TODO before deployment behind the ALB
 
 - **Client address for the sign-in throttle.** `LoginThrottle` keys on

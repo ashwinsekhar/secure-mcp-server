@@ -48,8 +48,8 @@ import org.springframework.web.servlet.function.ServerResponse;
 
 /**
  * mcp-server as an OAuth 2.1 resource server (MCP authorization spec, docs/adr/0007).
- * There is no switch to turn any of this off: locally, tokens come from the dev issuer in
- * docker-compose.yml, configured exactly like a real authorization server.
+ * There is no switch to turn any of this off: locally, tokens come from auth-server in
+ * docker-compose.yml, configured exactly like a deployed one.
  */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(AuthProperties.class)

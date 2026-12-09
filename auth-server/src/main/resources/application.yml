@@ -60,7 +60,7 @@ securemcp:
     max-wait: 200ms
   signing-keys:
     # Access-token signing keys, stored in Postgres encrypted under this key encryption key.
-    # No default (docs/adr/0008): set SECUREMCP_SIGNING_KEYS_ENCRYPTION_KEY to 32 random
+    # No default (docs/adr/0008): set SECUREMCP_SIGNINGKEYS_ENCRYPTIONKEY to 32 random
     # bytes, base64 (openssl rand -base64 32). Losing it means new keys and every token
     # re-issued; leaking it together with the database leaks the signing keys.
     #   encryption-key:
