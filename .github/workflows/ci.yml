@@ -42,6 +42,11 @@ jobs:
         run: cp .env.example .env
       - name: Build image, start stack, run smoke test
         run: scripts/smoke-test.sh
+      # An unmodified MCP Inspector (pinned) logs in by itself against the stack: discovery,
+      # dynamic registration, PKCE, consent and step-up. The script only plays the person at
+      # the browser. Node is preinstalled on ubuntu-latest.
+      - name: MCP Inspector end to end
+        run: scripts/inspector-e2e.sh
       # The demo profile (known passwords, insecure cookies) must never be what a deployment
       # runs: no image enables it by default, and with a real issuer it refuses to start.
       - name: Demo profile guard
