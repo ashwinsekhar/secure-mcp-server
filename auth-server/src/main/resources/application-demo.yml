@@ -1,0 +1,19 @@
+# Profile "demo": the local stack and smoke tests. No environment gets it by default.
+server:
+  servlet:
+    session:
+      cookie:
+        # The local stack is plain http://localhost.
+        secure: false
+
+securemcp:
+  demo:
+    # Demo users, created or updated at startup with passwords from the environment (.env):
+    # DEMO_CLERK_PASSWORD and DEMO_AUDITOR_PASSWORD. Startup fails if either is missing.
+    users:
+      - username: demo-clerk
+        role: user
+        password: ${DEMO_CLERK_PASSWORD:}
+      - username: demo-auditor
+        role: auditor
+        password: ${DEMO_AUDITOR_PASSWORD:}

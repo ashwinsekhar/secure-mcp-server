@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Sign in · secure-mcp-server</title>
+    <link rel="stylesheet" href="/css/auth.css">
+</head>
+<body>
+<main class="card">
+    <h1>Sign in</h1>
+    <p class="muted">secure-mcp-server authorization</p>
+
+    <!-- One message for a wrong password and an unknown user: the page does not say which. -->
+    <p class="error" th:if="${param.error}">Wrong username or password.</p>
+    <p class="notice" th:if="${param.logout}">You are signed out.</p>
+
+    <!-- Plain action attribute (not th:action), so the CSRF field below is the only one. -->
+    <form method="post" action="/login">
+        <label for="username">Username</label>
+        <input id="username" name="username" type="text" autocomplete="username" required autofocus
+               maxlength="64">
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required
+               maxlength="1024">
+        <input type="hidden" th:name="${csrf.parameterName}" th:value="${csrf.token}">
+        <button type="submit">Sign in</button>
+    </form>
+</main>
+</body>
+</html>

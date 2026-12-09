@@ -1,0 +1,64 @@
+/* The only stylesheet: the Content-Security-Policy allows no inline styles. */
+:root {
+    color-scheme: light dark;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    line-height: 1.5;
+}
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    background: Canvas;
+}
+
+.card {
+    width: min(26rem, calc(100% - 2rem));
+    padding: 2rem;
+    border: 1px solid color-mix(in srgb, CanvasText 15%, transparent);
+    border-radius: 0.75rem;
+}
+
+h1 {
+    margin: 0 0 0.25rem;
+    font-size: 1.5rem;
+}
+
+.muted {
+    margin-top: 0;
+    opacity: 0.7;
+}
+
+label {
+    display: block;
+    margin-top: 1rem;
+    font-weight: 600;
+}
+
+input[type="text"], input[type="password"] {
+    box-sizing: border-box;
+    width: 100%;
+    margin-top: 0.25rem;
+    padding: 0.5rem;
+    font: inherit;
+}
+
+button {
+    margin-top: 1.5rem;
+    padding: 0.5rem 1.25rem;
+    font: inherit;
+    cursor: pointer;
+}
+
+.error {
+    padding: 0.5rem 0.75rem;
+    border-left: 4px solid #c62828;
+    background: color-mix(in srgb, #c62828 10%, transparent);
+}
+
+.notice {
+    padding: 0.5rem 0.75rem;
+    border-left: 4px solid #2e7d32;
+    background: color-mix(in srgb, #2e7d32 10%, transparent);
+}

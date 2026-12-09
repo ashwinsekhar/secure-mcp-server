@@ -1,0 +1,54 @@
+spring:
+  application:
+    name: auth-server
+  datasource:
+    hikari:
+      # Every connection works in schema "auth" (search_path), so the authorization server's
+      # tables never mix with the inventory tables in the same database.
+      schema: auth
+  flyway:
+    locations: classpath:db/auth/migration
+    schemas: auth
+    default-schema: auth
+  thymeleaf:
+    # Templates are part of the jar; no reloading, no caching surprises.
+    cache: true
+
+server:
+  port: 9000
+  servlet:
+    session:
+      # The session only spans sign-in and consent, so it can be short. Idle timeout.
+      timeout: 15m
+      cookie:
+        # Own name: cookies are per host, not per port, so on localhost a generic JSESSIONID
+        # would be shared with (and overwritten by) any other local app.
+        name: AUTHSESSION
+        http-only: true
+        # Sent on top-level navigation back from the client (GET /oauth2/authorize), not on
+        # cross-site POSTs or subresource requests.
+        same-site: lax
+        # Off only in the demo profile, which runs on http://localhost.
+        secure: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      show-components: never
+      probes:
+        enabled: true
+
+securemcp:
+  login:
+    # Sign-in throttling (docs/adr/0008). Never locks an account: a username that keeps
+    # failing is slowed to one attempt per username-interval, and an address that keeps
+    # failing is refused until its window passes.
+    window: 15m
+    max-failures-per-address: 30
+    failures-before-username-slowdown: 5
+    username-interval: 10s

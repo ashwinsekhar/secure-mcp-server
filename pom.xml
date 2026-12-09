@@ -29,6 +29,8 @@
         <java.version>21</java.version>
         <!-- Spring AI 2.1.0 is the first line built on Boot 4.2 + MCP Java SDK 2.2.0 (protocol 2026-07-28). See docs/adr/0001. -->
         <spring-ai.version>2.1.0</spring-ai.version>
+        <!-- Not managed by Boot. Argon2id password hashing in auth-server (docs/adr/0008). -->
+        <bouncycastle.version>1.87</bouncycastle.version>
     </properties>
 
     <dependencyManagement>
@@ -39,6 +41,11 @@
                 <version>${spring-ai.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.bouncycastle</groupId>
+                <artifactId>bcprov-jdk18on</artifactId>
+                <version>${bouncycastle.version}</version>
             </dependency>
             <dependency>
                 <groupId>dev.securemcp</groupId>
