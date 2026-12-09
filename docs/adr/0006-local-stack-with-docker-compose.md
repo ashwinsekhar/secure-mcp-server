@@ -88,3 +88,22 @@ The remaining failure is not about `Origin`. The scenario sends a 2025-11-25 `in
 which this 2026-07-28-only server refuses (ADR 0001). The same localhost `Origin` on a
 2026-07-28 request now gets 200, and a foreign one 403. `OriginValidationTest` and
 `McpToolsIntegrationTest` cover both.
+
+## Addendum: two services, one Dockerfile (2026-12-09)
+
+The stack now runs auth-server as well (ADR 0008). The Dockerfile builds both modules in
+one build stage and has two targets, `auth-server` and `mcp-server`. mcp-server is the last
+target and so the default. Both share the runtime stage described above: the same base
+image, non-root user and JVM flags. Compose builds each target as its own image.
+
+- auth-server publishes `127.0.0.1:9000` and has the same actuator health check.
+  mcp-server starts only once auth-server is healthy, because it needs the JWKS.
+- Both run the `demo` profile in compose and never by default. In auth-server the profile
+  also creates the demo users and turns off `Secure` on the session cookie, so it is
+  guarded: it refuses to start unless the issuer is `http://localhost` or
+  `http://127.0.0.1`. CI proves the guard and the default profile
+  (`scripts/check-demo-profile-guard.sh`).
+- `.env` also holds the demo passwords and the signing-key encryption key, all with
+  obviously fake example values. Compose still refuses to start without them.
+- The smoke tests now sign in as the demo users and run the full code flow. They still
+  reserve 1 unit per run, and `scripts/inspector-e2e.sh` reserves 1 more.

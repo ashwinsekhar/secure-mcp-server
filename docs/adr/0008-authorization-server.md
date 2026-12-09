@@ -1,13 +1,64 @@
 # 8. auth-server: an OAuth 2.1 authorization server for MCP clients
 
 Date: 2026-12-09
-Status: Draft (completed when the auth-server milestone lands)
+Status: Accepted
 
-This record is being written alongside the code. The sections below hold decisions already
-made. The full context, the decision list and the consequences come with the last phase of
-the milestone.
+## Context
 
-## Decisions so far
+ADR 0007 made mcp-server an OAuth 2.1 resource server and listed what an authorization
+server must provide. Until now, tokens came from a dev issuer that signed anything for
+anyone. MCP clients find the authorization server through the protected resource metadata,
+then expect the following:
+
+- authorization server metadata (RFC 8414);
+- the authorization code flow with PKCE S256;
+- resource indicators (RFC 8707);
+- `iss` in authorization responses (RFC 9207);
+- a way to become a client without being pre-registered: Client ID Metadata Documents
+  preferred, Dynamic Client Registration (RFC 7591) as a deprecated fallback;
+- step-up to more scopes after a 403.
+
+Every MCP client here is public: a CLI or a desktop app that cannot keep a secret.
+
+`auth-server` is a separate Spring Boot application, built on Spring Authorization Server
+(Spring Security 7.2). Spring provides the endpoints and the protocol handling. This record
+covers what is added on top of it and what is changed, with the reasons.
+
+## Decision
+
+### Users and sign-in
+
+Users live in Postgres, in their own schema `auth`, migrated by auth-server's own Flyway, so
+they never mix with the inventory tables. A token's `sub` is the user's UUID, not the
+username, so renaming a user or reusing a name never changes who a past audit event refers
+to. Each user has one role: `user`, `auditor` or `admin`. Demo users exist only in the demo
+profile, with passwords from the environment of at least 12 characters.
+
+Sign-in is throttled, never locked, because a lockout lets anyone keep a user out:
+
+- an address with 30 failures in 15 minutes is refused until the window passes;
+- a username with 5 failures, from any address, is slowed to one attempt per 10 s.
+
+Throttled attempts get 429 with Retry-After before the password is checked. A wrong password
+and an unknown user get the same answer. The session cookie, `AUTHSESSION`, is HttpOnly and
+SameSite=Lax. It is Secure outside the demo profile and has a 15-minute idle timeout. It has
+its own name because on localhost, cookies are per host, not per port. Pages send a strict
+CSP and cannot be framed.
+
+### The code flow, bound to one resource
+
+- PKCE S256 for every client. Plain or missing challenges are refused.
+- Every authorization and token request must name exactly one configured resource
+  (RFC 8707), or gets `invalid_target`. The token request must repeat the resource bound at
+  `/authorize`, and that resource becomes the token's `aud`.
+- `iss` on every redirect back to the client, success and error (RFC 9207). Errors about the
+  client or the redirect URI get a plain 400, never a redirect.
+- Access tokens are JWTs, `typ` `at+jwt`, RS256, with `sub`, `client_id` and a
+  space-separated `scope`, valid for 10 minutes. Codes live 60 s and work once. Reusing one
+  revokes what it issued.
+- The metadata lists only what works: the code and refresh grants, the `none` auth method,
+  S256, the three scopes, `authorization_response_iss_parameter_supported`.
+- `issuer` and `resources` have no defaults, so startup fails until someone chooses them.
 
 ### Password hashing is capped
 
@@ -159,7 +210,10 @@ for MCP clients. It is limited in other ways:
   `client_secret_basic`, so it is refused.
 - Redirect URIs follow the same rules as metadata documents.
 - Grant and response types other than code and refresh are refused.
-- Every client gets the standard scopes, whatever the request asked for.
+- A requested `scope` may name only scopes this server knows; others get `invalid_scope`.
+  Spring refuses any scope by default, but MCP clients send the one from the protected
+  resource metadata (MCP Inspector does). Every client gets the standard scopes either way:
+  what a user may grant is decided at consent, by role.
 - Each address may register 10 clients an hour, and all addresses together 200. The limits
   are kept in memory, per instance, and bound how fast the table can grow.
 - A client that nobody has authorized or consented to within 24 hours is deleted.
@@ -205,6 +259,38 @@ The demo profile is guarded twice, because it means known passwords and cookies 
   and requires Spring to report the default profile only. It then starts auth-server with
   the demo profile and an https issuer, and requires it to exit with the guard's message.
   This replaces the old check that the dev issuer was not in the jar.
+
+### Checked with a real client
+
+Our tests check the code against what we expect clients to do. `scripts/inspector-e2e.sh`
+also checks it against a real one. An unmodified MCP Inspector (2.18.0) starts with no
+token and goes through discovery, dynamic registration, PKCE, consent and step-up by
+itself. The script only plays the person at the browser. Its first run found that Spring
+refused the `scope` Inspector sends at registration (see above). Step-up needs two
+Inspector settings, `"onInsufficientScope": "reauthorize"` and `"scopeOnRefresh": true`.
+By default Inspector refreshes, which cannot widen a token, and then gives up. CI runs the
+script on every push.
+
+## Consequences
+
+- An MCP client can sign in to the local stack with no configuration beyond the server URL,
+  and mcp-server's code did not change (ADR 0007's "What Part B must provide").
+- auth-server is a second service to run, with its own schema, signing keys and a key
+  encryption key to keep. Losing the KEK means new keys and every user signing in again.
+- Spring Authorization Server owns the protocol handling. Upgrades bring fixes, and also
+  stricter defaults, as the 7.2 scope check showed. The tests and the Inspector run catch
+  that before a release.
+- **Token values are stored as plain text.** Spring's JDBC authorization service keeps
+  authorization codes, access tokens and refresh tokens in `oauth2_authorization` as
+  written. Someone who can read the database can use the live refresh tokens there, up to
+  their 30-day limit. Only the spent-token history is hashed. Hashing the live values means
+  replacing Spring's authorization service, which is not done here.
+- Revoking an access token does not reach mcp-server, which validates tokens locally. The
+  10-minute lifetime bounds this.
+- The sign-in throttle, the registration limits and the fetch cap are kept in memory, per
+  instance. With N instances, each allows its full limit.
+- No multi-factor sign-in, password reset or user administration. Users are created by
+  configuration (demo) or in the database.
 
 ## TODO before deployment behind the ALB
 

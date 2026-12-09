@@ -27,9 +27,9 @@ this configuration, never from the request's `Host` header, so a client cannot s
 server into advertising metadata on a host of its choosing.
 
 **Production must use an https issuer, JWKS URI and resource.** http is accepted today only
-because the local stack runs on plain http (`http://dev-issuer:9000`). This is to be enforced
-when we deploy to AWS: fail startup on a non-https value, with the local stack's exception
-explicit, not inferred.
+because the local stack runs on plain http (`http://localhost:9000` since ADR 0008). This is to
+be enforced when we deploy to AWS: fail startup on a non-https value, with the local stack's
+exception explicit, not inferred.
 
 ### Token validation
 
@@ -161,6 +161,10 @@ front of the server (ALB/WAF, infra milestone), and the metric is what will show
 
 ### Local stack: a dev-only token issuer
 
+> **Superseded by ADR 0008 (2026-12-09).** The dev issuer and its CI check are removed. The
+> local stack runs the real auth-server, and a demo-profile guard replaces the jar check.
+> This section records what was in place until then.
+
 `dev/token-issuer/DevTokenIssuer.java` is a single JDK-only source file, run by the JDK's source
 launcher in its own compose service. It creates an RSA key in memory at startup, serves
 `/jwks.json`, and signs tokens on `POST /token` for any `sub`, `client_id` and `scope`. mcp-server
@@ -183,6 +187,8 @@ Tests do not use it. They sign tokens with Nimbus and serve a JWKS from a JDK `H
 the decoder fetches keys over HTTP as in production, and nothing in validation is mocked.
 
 ## What Part B must provide
+
+> **Done in ADR 0008.** All of the points below are provided. mcp-server code did not change.
 
 The authorization server must:
 
@@ -209,8 +215,12 @@ mcp-server code does not change.
 - `authorization_servers` points at `http://dev-issuer:9000`, a name that only resolves inside
   the compose network. A browser or the Inspector cannot run an OAuth flow against the local
   stack until Part B. They can still call it with a token minted on `127.0.0.1:9000`.
+  *Resolved by ADR 0008:* it now points at `http://localhost:9000`, and MCP Inspector completes
+  the flow by itself (`scripts/inspector-e2e.sh`).
 - Restarting the dev issuer creates a new key, so earlier tokens stop working (and the server's
-  refetch on an unknown `kid` is exercised).
+  refetch on an unknown `kid` is exercised). *No longer applies:* auth-server keeps its keys in
+  Postgres (ADR 0008).
 - `scopes_supported` lists only `inventory:read`. A client that ignores 403 step-up challenges
   can never get write or audit access. That is the spec's intended flow, but it is a deliberate
-  choice to revisit if real clients struggle with it.
+  choice to revisit if real clients struggle with it. MCP Inspector handles it once configured
+  for it (ADR 0008, "Checked with a real client").
